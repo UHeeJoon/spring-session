@@ -12,6 +12,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Locale;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -162,6 +163,11 @@ public class SessionPolicyScope {
         && scopeValue != null
         && userId != null
         && userId.trim().equalsIgnoreCase(scopeValue.trim());
+  }
+
+  public String assignmentKey() {
+    String value = scopeValue == null ? "" : scopeValue.trim().toLowerCase(Locale.ROOT);
+    return ownerType + "|" + scopeType + "|" + scopeRole + "|" + value;
   }
 
   public Long id() {

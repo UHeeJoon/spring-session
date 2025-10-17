@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <title>정책 정보 수정</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 32px; color: #222; }
+    h1 { margin-bottom: 16px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; max-width: 520px; }
+    label { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+    input[type="text"], input[type="number"], textarea { padding:6px 8px; border:1px solid #bbb; border-radius:4px; }
+    textarea { resize: vertical; min-height: 80px; }
+    button { padding:8px 16px; border:none; border-radius:4px; background:#2f6fed; color:#fff; cursor:pointer; }
+    button:hover { opacity:0.9; }
+    a.secondary { display:inline-flex; align-items:center; padding:8px 16px; border:1px solid #555; border-radius:4px; background:#555; color:#fff; text-decoration:none; margin-left:8px; }
+    a.secondary:hover { opacity:0.9; }
+  </style>
+</head>
+<body>
+<h1>정책 기본 정보 수정</h1>
+<div class="card">
+  <form th:action="@{/admin/policies/{id}/metadata/update(id=${metadataForm.policyId})}" th:object="${metadataForm}" method="post">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+
+    <label>정책 이름
+      <input type="text" th:field="*{name}" required />
+    </label>
+
+    <label>상세 설명
+      <textarea th:field="*{description}" placeholder="정책에 대한 설명을 입력하세요."></textarea>
+    </label>
+
+    <label>우선순위
+      <input type="number" th:field="*{priority}" min="1" required />
+    </label>
+
+    <div style="margin-top:12px;">
+      <button type="submit">저장</button>
+      <a class="secondary" th:href="@{/admin/policies}">취소</a>
+    </div>
+  </form>
+</div>
+</body>
+</html>

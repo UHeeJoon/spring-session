@@ -83,6 +83,13 @@ public class SessionPolicyApiController {
     return ResponseEntity.accepted().build();
   }
 
+  @PostMapping("/{policyId}/rules/{ruleId}/toggle")
+  @Operation(summary = "Toggle rule", description = "Toggles the active status of the given policy rule.")
+  public ResponseEntity<Void> toggleRule(@PathVariable Long policyId, @PathVariable Long ruleId) {
+    policyAdminService.toggleRule(policyId, ruleId);
+    return ResponseEntity.accepted().build();
+  }
+
   @DeleteMapping("/{policyId}")
   @Operation(summary = "Delete policy", description = "Deletes the given session policy.")
   public ResponseEntity<Void> deletePolicy(@PathVariable Long policyId) {

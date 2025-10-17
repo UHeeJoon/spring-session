@@ -3,6 +3,7 @@ package multitenant.security.policy.web;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -95,8 +96,11 @@ class PolicyAdminControllerTests {
     given(securityLevelService.currentLevel(any(), any()))
         .willReturn(new SecurityLevelState(SecurityLevel.LOW, Instant.now(), 0));
     given(securityLevelService.recentActions(any(), any())).willReturn(List.of());
+    SessionPolicy samplePolicy = samplePolicy();
     given(policyAdminService.createPolicy(any(PolicyCreationForm.class)))
-        .willReturn(null);
+        .willReturn(samplePolicy);
+    given(policyAdminService.getPolicy(anyLong())).willReturn(samplePolicy);
+    given(policyAdminService.toggleRule(anyLong(), anyLong())).willReturn(samplePolicy);
     given(sessionPolicyService.evaluate(any())).willReturn(PolicyEvaluationResult.allowDefault(
         new SessionLimitSettings(0, Duration.ZERO, Duration.ZERO)));
     given(sessionInvalidationService.expireTenantSessions(any()))
@@ -185,13 +189,21 @@ class PolicyAdminControllerTests {
 
   @Test
   void editPolicyShowsForm() throws Exception {
-    given(policyAdminService.getPolicy(42L)).willReturn(samplePolicy());
-
     mockMvc.perform(get("/admin/policies/42/edit"))
         .andExpect(status().isOk())
         .andExpect(view().name("admin/policies"))
         .andExpect(model().attributeExists("policyForm"))
         .andExpect(model().attribute("editingPolicyId", 42L));
+  }
+
+  @Test
+  void toggleRuleInvokesService() throws Exception {
+    mockMvc.perform(post("/admin/policies/1/rules/10/toggle")
+            .with(SecurityMockMvcRequestPostProcessors.csrf()))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/admin/policies"));
+
+    verify(policyAdminService).toggleRule(1L, 10L);
   }
 
   private SessionPolicy samplePolicy() {

@@ -1,8 +1,9 @@
 package multitenant.security.policy.domain;
 
+import java.io.Serializable;
 import java.time.Duration;
 
-public record SessionLimitSettings(int maxSessions, Duration maxIdle, Duration maxDuration) {
+public record SessionLimitSettings(int maxSessions, Duration maxIdle, Duration maxDuration) implements Serializable {
 
   public SessionLimitSettings {
     maxIdle = maxIdle == null ? Duration.ZERO : maxIdle;

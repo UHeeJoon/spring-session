@@ -1,12 +1,8 @@
 package multitenant.security.policy.web;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,14 +13,13 @@ import multitenant.security.policy.application.admin.PolicyAdminService;
 import multitenant.security.policy.application.admin.PolicyTestOutcome;
 import multitenant.security.policy.domain.PolicyConditionType;
 import multitenant.security.policy.domain.PolicyEffect;
-import multitenant.security.policy.domain.PolicyScopeRole;
 import multitenant.security.policy.domain.PolicyScopeType;
 import multitenant.security.policy.domain.PolicyStatus;
 import multitenant.security.policy.domain.SessionPolicy;
-import multitenant.security.policy.domain.SessionPolicyRule;
-import multitenant.security.policy.domain.SessionPolicyScope;
 import multitenant.security.policy.filter.SessionPolicyFilter;
 import multitenant.security.policy.web.dto.PolicyCreationForm;
+import multitenant.security.policy.web.dto.PolicyMetadataForm;
+import multitenant.security.policy.web.dto.PolicyRuleForm;
 import multitenant.security.policy.web.dto.PolicyTestForm;
 import multitenant.security.policy.web.dto.SecurityLevelActionForm;
 import multitenant.security.policy.web.dto.SessionExpirationForm;
@@ -48,16 +43,13 @@ public class PolicyAdminController {
   private final PolicyAdminService policyAdminService;
   private final SecurityLevelService securityLevelService;
   private final SessionInvalidationService sessionInvalidationService;
-  private final ObjectMapper objectMapper;
 
   public PolicyAdminController(PolicyAdminService policyAdminService,
       SecurityLevelService securityLevelService,
-      SessionInvalidationService sessionInvalidationService,
-      ObjectMapper objectMapper) {
+      SessionInvalidationService sessionInvalidationService) {
     this.policyAdminService = policyAdminService;
     this.securityLevelService = securityLevelService;
     this.sessionInvalidationService = sessionInvalidationService;
-    this.objectMapper = objectMapper;
   }
 
   @GetMapping
@@ -79,27 +71,65 @@ public class PolicyAdminController {
     return "redirect:/admin/policies";
   }
 
-  @GetMapping("/{policyId}/edit")
-  public String editPolicy(@PathVariable Long policyId, Model model, HttpServletRequest request) {
-    SessionPolicy policy = policyAdminService.getPolicy(policyId);
-    PolicyCreationForm form = mapPolicyToForm(policy);
-    model.addAttribute("policyForm", form);
-    model.addAttribute("editingPolicyId", policyId);
-    prepareBaseModel(model, request);
-    return "admin/policies";
+
+  @GetMapping("/{policyId}/metadata/edit")
+  public String editPolicyMetadata(@PathVariable Long policyId, Model model) {
+    PolicyMetadataForm form = policyAdminService.getPolicyMetadata(policyId);
+    model.addAttribute("metadataForm", form);
+    return "admin/policy-metadata-edit";
   }
 
-  @PostMapping("/{policyId}/update")
-  public String updatePolicy(@PathVariable Long policyId,
-      @ModelAttribute PolicyCreationForm policyForm,
+  @PostMapping("/{policyId}/metadata/update")
+  public String updatePolicyMetadata(@PathVariable Long policyId,
+      @ModelAttribute PolicyMetadataForm metadataForm,
       RedirectAttributes redirectAttributes) {
     try {
-      policyAdminService.updatePolicy(policyId, policyForm);
-      redirectAttributes.addFlashAttribute("successMessage", "정책이 수정되었습니다.");
+      policyAdminService.updatePolicyMetadata(policyId, metadataForm);
+      redirectAttributes.addFlashAttribute("successMessage", "정책 정보가 수정되었습니다.");
     } catch (IllegalArgumentException ex) {
       redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-      redirectAttributes.addFlashAttribute("policyForm", policyForm);
-      redirectAttributes.addFlashAttribute("editingPolicyId", policyId);
+      redirectAttributes.addFlashAttribute("metadataForm", metadataForm);
+      return "redirect:/admin/policies/" + policyId + "/metadata/edit";
+    }
+    return "redirect:/admin/policies";
+  }
+
+  @GetMapping("/{policyId}/rules/{ruleId}/edit")
+  public String editRule(@PathVariable Long policyId, @PathVariable Long ruleId, Model model) {
+    SessionPolicy policy = policyAdminService.getPolicy(policyId);
+    PolicyRuleForm form = policyAdminService.getRuleForm(policyId, ruleId);
+    model.addAttribute("policy", policy);
+    model.addAttribute("ruleForm", form);
+    model.addAttribute("conditionTypes", PolicyConditionType.values());
+    model.addAttribute("effects", PolicyEffect.values());
+    model.addAttribute("statuses", PolicyStatus.values());
+    model.addAttribute("zoneId", ZoneId.systemDefault().getId());
+    return "admin/rule-edit";
+  }
+
+  @PostMapping("/{policyId}/rules/{ruleId}/update")
+  public String updateRule(@PathVariable Long policyId, @PathVariable Long ruleId,
+      @ModelAttribute PolicyRuleForm ruleForm,
+      RedirectAttributes redirectAttributes) {
+    try {
+      policyAdminService.updateRule(policyId, ruleId, ruleForm);
+      redirectAttributes.addFlashAttribute("successMessage", "규칙이 수정되었습니다.");
+      return "redirect:/admin/policies";
+    } catch (IllegalArgumentException ex) {
+      redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+      redirectAttributes.addFlashAttribute("ruleForm", ruleForm);
+      return "redirect:/admin/policies/" + policyId + "/rules/" + ruleId + "/edit";
+    }
+  }
+
+  @PostMapping("/{policyId}/rules/{ruleId}/toggle")
+  public String toggleRule(@PathVariable Long policyId, @PathVariable Long ruleId,
+      RedirectAttributes redirectAttributes) {
+    try {
+      policyAdminService.toggleRule(policyId, ruleId);
+      redirectAttributes.addFlashAttribute("successMessage", "규칙 상태가 변경되었습니다.");
+    } catch (IllegalArgumentException ex) {
+      redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
     }
     return "redirect:/admin/policies";
   }
@@ -227,9 +257,6 @@ public class PolicyAdminController {
     if (!model.containsAttribute("policyForm")) {
       model.addAttribute("policyForm", new PolicyCreationForm());
     }
-    if (!model.containsAttribute("editingPolicyId")) {
-      model.addAttribute("editingPolicyId", null);
-    }
     if (!model.containsAttribute("testForm")) {
       PolicyTestForm form = new PolicyTestForm();
       HttpSession session = request.getSession(false);
@@ -341,125 +368,5 @@ public class PolicyAdminController {
     model.addAttribute("securityLevelState", state);
     model.addAttribute("securityEvents",
         securityLevelService.recentActions(testForm.getTenantId(), testForm.getUserId()));
-  }
-
-  private PolicyCreationForm mapPolicyToForm(SessionPolicy policy) {
-    PolicyCreationForm form = new PolicyCreationForm();
-    form.setName(policy.name());
-    form.setPriority(policy.order());
-    form.setActive(policy.status() == PolicyStatus.ACTIVE);
-
-    List<SessionPolicyScope> assignments = policy.assignments();
-    List<String> tenantIncludes = new ArrayList<>();
-    List<String> groupIncludes = new ArrayList<>();
-    List<String> groupExcludes = new ArrayList<>();
-    List<String> userIncludes = new ArrayList<>();
-    List<String> userExcludes = new ArrayList<>();
-
-    for (SessionPolicyScope scope : assignments) {
-      if (!scope.isPolicyScope() || !StringUtils.hasText(scope.scopeValue())) {
-        continue;
-      }
-      boolean excluded = scope.scopeRole() == PolicyScopeRole.EXCLUDE;
-      String value = scope.scopeValue().trim();
-      switch (scope.scopeType()) {
-        case TENANT -> {
-          if (!excluded) {
-            tenantIncludes.add(value);
-          }
-        }
-        case GROUP -> {
-          if (excluded) {
-            groupExcludes.add(value);
-          } else {
-            groupIncludes.add(value);
-          }
-        }
-        case USER -> {
-          if (excluded) {
-            userExcludes.add(value);
-          } else {
-            userIncludes.add(value);
-          }
-        }
-      }
-    }
-
-    if (!tenantIncludes.isEmpty()) {
-      form.setTenantId(tenantIncludes.getFirst());
-    }
-    form.setGroupIds(joinCsv(groupIncludes));
-    form.setExcludedGroupIds(joinCsv(groupExcludes));
-    form.setUserIds(joinCsv(userIncludes));
-    form.setExcludedUserIds(joinCsv(userExcludes));
-
-    if (!policy.rules().isEmpty()) {
-      SessionPolicyRule rule = policy.rules().getFirst();
-      form.setConditionType(rule.conditionType());
-      form.setEffect(rule.effect());
-      form.setMaxSessions(rule.sessionMaxSessions() == 0 ? null : rule.sessionMaxSessions());
-      form.setMaxIdleMinutes(rule.sessionIdleTimeoutMinutes());
-      form.setMaxDurationMinutes(rule.sessionMaxLifetimeMinutes());
-      populateConditionFields(form, rule);
-    }
-    return form;
-  }
-
-  private void populateConditionFields(PolicyCreationForm form, SessionPolicyRule rule) {
-    try {
-      if (rule.conditionType() == PolicyConditionType.TIME_WINDOW) {
-        JsonNode node = objectMapper.readTree(rule.conditionValue());
-        form.setTimeStart(textOrNull(node, "start"));
-        form.setTimeEnd(textOrNull(node, "end"));
-        form.setTimeZoneId(textOrNull(node, "zone"));
-      } else if (rule.conditionType() == PolicyConditionType.IP_RANGE) {
-        JsonNode node = objectMapper.readTree(rule.conditionValue());
-        form.setIpCidrs(arrayToLines(node == null ? null : node.get("cidr")));
-      } else if (rule.conditionType() == PolicyConditionType.LOCATION) {
-        JsonNode node = objectMapper.readTree(rule.conditionValue());
-        form.setCountries(arrayToLines(node == null ? null : node.get("countries")));
-      }
-    } catch (JsonProcessingException ex) {
-      form.setTimeStart(null);
-      form.setTimeEnd(null);
-      form.setTimeZoneId(null);
-      form.setIpCidrs(null);
-      form.setCountries(null);
-    }
-  }
-
-  private String textOrNull(JsonNode node, String field) {
-    if (node == null) {
-      return null;
-    }
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    String text = value.asText();
-    return StringUtils.hasText(text) ? text : null;
-  }
-
-  private String arrayToLines(JsonNode arrayNode) {
-    if (arrayNode == null || !arrayNode.isArray() || arrayNode.isEmpty()) {
-      return null;
-    }
-    List<String> values = new ArrayList<>();
-    arrayNode.forEach(element -> {
-      if (element != null && !element.isNull() && StringUtils.hasText(element.asText())) {
-        values.add(element.asText().trim());
-      }
-    });
-    return values.isEmpty() ? null : String.join("\n", values);
-  }
-
-  private String joinCsv(List<String> values) {
-    if (values == null || values.isEmpty()) {
-      return null;
-    }
-    return values.stream()
-        .filter(StringUtils::hasText)
-        .map(String::trim)
-        .collect(Collectors.joining(","));
   }
 }

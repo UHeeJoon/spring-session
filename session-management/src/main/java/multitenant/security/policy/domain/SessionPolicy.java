@@ -99,10 +99,13 @@ public class SessionPolicy {
   }
 
   public void toggleStatus(Instant timestamp, Long actor) {
-    this.status = status == PolicyStatus.ACTIVE ? PolicyStatus.INACTIVE : PolicyStatus.ACTIVE;
+    boolean wasActive = status == PolicyStatus.ACTIVE;
+    this.status = wasActive ? PolicyStatus.INACTIVE : PolicyStatus.ACTIVE;
     this.updatedAt = timestamp;
     this.updatedBy = actor;
-    rules.forEach(rule -> rule.syncStatusWithPolicy(status, timestamp, actor));
+    if (!status.isActive()) {
+      rules.forEach(rule -> rule.syncStatusWithPolicy(status, timestamp, actor));
+    }
   }
 
   public void replaceAssignments(List<SessionPolicyScope> newAssignments) {

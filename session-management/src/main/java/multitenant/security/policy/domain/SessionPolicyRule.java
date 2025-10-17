@@ -147,6 +147,12 @@ public class SessionPolicyRule {
     this.updatedBy = actor;
   }
 
+  public void toggleStatus(Instant timestamp, Long actor) {
+    this.status = this.status == PolicyStatus.ACTIVE ? PolicyStatus.INACTIVE : PolicyStatus.ACTIVE;
+    this.updatedAt = timestamp;
+    this.updatedBy = actor;
+  }
+
   public void replaceExclusions(List<SessionPolicyScope> newExclusions) {
     scopes.stream()
         .filter(SessionPolicyScope::isRuleScope)
@@ -163,6 +169,18 @@ public class SessionPolicyRule {
     }
     exclusion.attachToRule(this);
     scopes.add(exclusion);
+  }
+
+  public void updateDefinition(String name, PolicyStatus status,
+      PolicyConditionType conditionType, String conditionValue, PolicyEffect effect,
+      Instant timestamp, Long actor) {
+    this.name = name;
+    this.status = status == null ? PolicyStatus.ACTIVE : status;
+    this.conditionType = conditionType;
+    this.conditionValue = conditionValue;
+    this.effect = effect == null ? PolicyEffect.ALLOW : effect;
+    this.updatedAt = timestamp;
+    this.updatedBy = actor;
   }
 
   public boolean isActive() {
