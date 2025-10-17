@@ -7,7 +7,7 @@
     body { font-family: 'Noto Sans KR', sans-serif; margin: 0; background: #f3f4f8; color: #1f2933; }
     header { background: #111827; color: #fff; padding: 16px 32px; display: flex; justify-content: space-between; align-items: center; }
     header h1 { margin: 0; font-size: 1.4rem; }
-    main { max-width: 960px; margin: 32px auto; padding: 0 20px; }
+    main { /*max-width: 960px;*/ margin: 32px auto; padding: 0 20px; }
     .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 6px 18px rgba(15,23,42,0.08); margin-bottom: 24px; }
     .card h2 { margin-top: 0; font-size: 1.2rem; }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; }
@@ -56,6 +56,12 @@
         <th>그룹</th>
         <td>
           <span th:each="group : ${groups}" th:text="${group}" class="badge">engineering</span>
+        </td>
+      </tr>
+      <tr th:if="${reauthMethods}">
+        <th>재인증 수단</th>
+        <td>
+          <span th:each="method : ${reauthMethods}" th:text="${method}" class="badge">totp</span>
         </td>
       </tr>
       </tbody>

@@ -1,85 +1,65 @@
 package multitenant.security.config;
 
-import java.util.Map;
-import java.util.Set;
+import jakarta.servlet.Filter;
 import multitenant.security.policy.filter.SessionPolicyFilter;
 import multitenant.security.security.TenantAuthenticationSuccessHandler;
 import multitenant.security.security.TenantUserDetails;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.RequestCacheConfigurer;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.provisioning.UserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
-import org.springframework.security.web.context.SecurityContextPersistenceFilter;
-import org.springframework.security.web.webauthn.registration.HttpSessionPublicKeyCredentialCreationOptionsRepository;
-import org.springframework.security.web.webauthn.registration.PublicKeyCredentialCreationOptionsRepository;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import java.util.List;
+import java.util.Set;
 
 @Configuration
+@EnableWebSecurity
 public class SecurityConfig {
 
-  @Bean
-  public SecurityFilterChain filterChain(HttpSecurity http, SessionPolicyFilter sessionPolicyFilter)
-      throws Exception {
+    private static final RequestMatcher SESSION_MANAGEMENT_API = request ->
+            request.getServletPath() != null && request.getServletPath().startsWith("/api/session-management/");
 
-    http
-        .requestCache(RequestCacheConfigurer::disable)
-        .authorizeHttpRequests((authz) -> authz
-            .requestMatchers("/login", "/register", "/css/**", "/js/**", "/images/**")
-            .permitAll()
-            .anyRequest().authenticated()
-        )
-        .formLogin(form -> form
-            .loginPage("/login")
-            .successHandler(authenticationSuccessHandler())
-            .permitAll()
-        )
-        .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
-        .csrf(Customizer.withDefaults());
-    http.webAuthn(w -> w
-        .creationOptionsRepository(new HttpSessionPublicKeyCredentialCreationOptionsRepository())
-        .rpId("localhost")
-        .rpName("localhost")
-    );
-    http.addFilterAfter(sessionPolicyFilter, SecurityContextPersistenceFilter.class);
-    return http.build();
-  }
+    @Bean
+    public UserDetailsService users() {
+        TenantUserDetails alice = new TenantUserDetails("alice", "{noop}password", "tenant1", Set.of("engineer"), "Asia/Seoul", Set.of("USER"));
+        TenantUserDetails bob = new TenantUserDetails("bob", "{noop}password", "tenant2", Set.of("dev"), "Asia/Seoul", Set.of("USER"));
+        TenantUserDetails admin = new TenantUserDetails("admin", "{noop}admin123", "tenant1", Set.of("*"), "Asia/Seoul", Set.of("ADMIN"));
+        return new InMemoryTenantUserDetailsManager(alice, bob, admin);
+    }
 
-  @Bean
-  public PasswordEncoder passwordEncoder() {
-    return PasswordEncoderFactories.createDelegatingPasswordEncoder();
-  }
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http,
+                                           SessionPolicyFilter sessionPolicyFilter) throws Exception {
+        http
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/login", "/session/mock", "/css/**", "/js/**").permitAll()
+                        .requestMatchers(SESSION_MANAGEMENT_API).hasRole("ADMIN")
+                        .requestMatchers("/admin/**").hasRole("ADMIN")
+                        .anyRequest().authenticated()
+                )
+                .formLogin(form -> form
+                        .loginPage("/login").permitAll()
+                        .successHandler(new TenantAuthenticationSuccessHandler())
+                )
+                .httpBasic(Customizer.withDefaults())
+                .logout(Customizer.withDefaults())
+                .csrf(csrf -> csrf.ignoringRequestMatchers(SESSION_MANAGEMENT_API))
+                .sessionManagement(sm -> sm
+                        // We enforce dynamic limits via successHandler + filter; not static config
+                        .sessionFixation(sessionFixation -> sessionFixation.migrateSession())
+                );
 
-  @Bean
-  public UserDetailsService userDetailsService(PasswordEncoder encoder) {
-    Map<String, TenantUserDetails> users = Map.of(
-        "alice",
-        new TenantUserDetails("alice", encoder.encode("password"), "tenant1",
-            Set.of("engineering"), "KR", Set.of("USER")),
-        "bob",
-        new TenantUserDetails("bob", encoder.encode("password"), "tenant2",
-            Set.of("sales"), "US", Set.of("USER")),
-        "admin",
-        new TenantUserDetails("admin", encoder.encode("admin123"), "tenant1",
-            Set.of("engineering", "security"), "KR", Set.of("ADMIN"))
-    );
-    return username -> {
-      TenantUserDetails details = users.get(username);
-      if (details == null) {
-        throw new UsernameNotFoundException("사용자를 찾을 수 없습니다: " + username);
-      }
-      return details;
-    };
-  }
-
-  @Bean
-  public AuthenticationSuccessHandler authenticationSuccessHandler() {
-    return new TenantAuthenticationSuccessHandler();
-  }
-
+        http.addFilterAfter(sessionPolicyFilter,
+                (Class<? extends Filter>) org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
 }
