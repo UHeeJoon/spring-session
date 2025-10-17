@@ -1,4 +1,4 @@
-package multitenant.security.sessionlimit.service;
+package multitenant.security.policy.domain;
 
 import java.time.Duration;
 
@@ -21,3 +21,4 @@ public record SessionLimitSettings(int maxSessions, Duration maxIdle, Duration m
     return maxDuration != null && !maxDuration.isNegative() && !maxDuration.isZero();
   }
 }
+

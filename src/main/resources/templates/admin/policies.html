@@ -23,6 +23,8 @@
     button { padding: 8px 16px; border: none; border-radius: 4px; background: #2f6fed; color: #fff; cursor: pointer; }
     button.secondary { background: #555; }
     button:hover { opacity: 0.9; }
+    a.secondary { background: #555; color: #fff; display:inline-flex; align-items:center; }
+    a.secondary:hover { opacity: 0.9; }
     .inline { display: flex; gap: 12px; align-items: center; }
     .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; background: #eee; margin-right: 6px; font-size: 0.85rem; }
     .badge.deny { background: #ffe6e6; color: #c12727; }
@@ -104,9 +106,20 @@
                 th:text="${rule.effect()}"></span>
           <code th:text="${rule.conditionType()}"></code>
           <pre th:text="${rule.conditionValue()}" style="margin:4px 0"></pre>
+          <div class="small" style="margin-bottom:8px;"
+               th:if="${rule.maxSessions() != null or rule.idleTimeoutMinutes() != null or rule.maxLifetimeMinutes() != null}">
+            <span th:if="${rule.maxSessions() != null}" th:text="|동시 ${rule.maxSessions()}세션|"></span>
+            <span th:if="${rule.idleTimeoutMinutes() != null}" th:text="|유휴 ${rule.idleTimeoutMinutes()}분|" style="margin-left:6px;"></span>
+            <span th:if="${rule.maxLifetimeMinutes() != null}" th:text="|수명 ${rule.maxLifetimeMinutes()}분|" style="margin-left:6px;"></span>
+          </div>
+          <div class="small" style="margin-bottom:8px;"
+               th:if="${rule.maxSessions() == null and rule.idleTimeoutMinutes() == null and rule.maxLifetimeMinutes() == null}">
+            세션 제한 없음
+          </div>
         </div>
       </td>
       <td>
+        <a th:href="@{/admin/policies/{id}/edit(id=${policy.id()})}" class="secondary" style="display:inline-block;padding:8px 16px;margin-right:6px;">수정</a>
         <form th:action="@{/admin/policies/{id}/toggle(id=${policy.id()})}" method="post" style="display:inline-block;margin-right:6px;">
           <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
           <button type="submit" class="secondary" th:text="${policy.status().name() == 'ACTIVE' ? '비활성화' : '활성화'}"></button>
@@ -123,8 +136,9 @@
 </section>
 
 <section>
-  <h2>정책 생성</h2>
-  <form th:action="@{/admin/policies}" th:object="${policyForm}" method="post" class="card">
+  <h2 th:text="${editingPolicyId} != null ? '정책 수정' : '정책 생성'">정책 생성</h2>
+  <form th:action="${editingPolicyId} != null ? @{/admin/policies/{id}/update(id=${editingPolicyId})} : @{/admin/policies}"
+        th:object="${policyForm}" method="post" class="card">
     <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
     <div class="form-grid">
       <label>정책 이름
@@ -196,8 +210,25 @@
       </label>
     </div>
 
-    <div style="margin-top:16px;">
-      <button type="submit">정책 생성</button>
+    <div class="form-grid" style="margin-top:12px;">
+      <label>최대 동시 세션 수
+        <input type="number" th:field="*{maxSessions}" min="0" placeholder="0 (무제한)" />
+        <span class="small">0 또는 미입력 시 제한 없이 허용됩니다.</span>
+      </label>
+      <label>최대 유휴 시간 (분)
+        <input type="number" th:field="*{maxIdleMinutes}" min="0" placeholder="예: 30" />
+        <span class="small">0 또는 미입력 시 유휴 시간 제한이 없습니다.</span>
+      </label>
+      <label>최대 세션 수명 (분)
+        <input type="number" th:field="*{maxDurationMinutes}" min="0" placeholder="예: 480" />
+        <span class="small">0 또는 미입력 시 수명 제한이 없습니다.</span>
+      </label>
+    </div>
+
+    <div style="margin-top:16px; display:flex; gap:12px; align-items:center;">
+      <button type="submit" th:text="${editingPolicyId} != null ? '정책 수정' : '정책 생성'"></button>
+      <a th:if="${editingPolicyId} != null" class="secondary" style="padding:8px 16px; border:1px solid #555; border-radius:4px; text-decoration:none;"
+         th:href="@{/admin/policies}">취소</a>
     </div>
   </form>
 </section>
@@ -277,53 +308,10 @@
 </section>
 
 <section>
-  <h2>테넌트 세션 제한</h2>
+  <h2>세션 관리 도구</h2>
   <div class="card info">
-    <p class="small">최대 동시 세션 수, 세션 유휴 시간(초), 세션 최대 유지 시간(초)을 테넌트별로 관리합니다. 값이 0이면 제한을 적용하지 않습니다.</p>
+    <p class="small">정책과 일치하는 세션 제한이 자동 적용됩니다. 필요 시 아래 도구로 테넌트 혹은 그룹 세션을 직접 만료할 수 있습니다.</p>
   </div>
-
-  <table>
-    <thead>
-    <tr>
-      <th>테넌트</th>
-      <th>최대 세션 수</th>
-      <th>유휴 제한(초)</th>
-      <th>최대 유지(초)</th>
-    </tr>
-    </thead>
-    <tbody>
-    <tr th:if="${tenantSessionLimits.empty}">
-      <td colspan="4">등록된 세션 제한 정보가 없습니다.</td>
-    </tr>
-    <tr th:each="limit : ${tenantSessionLimits}">
-      <td th:text="${limit.tenantId}"></td>
-      <td th:text="${limit.maxSessions}"></td>
-      <td th:text="${limit.maxIdleSeconds}"></td>
-      <td th:text="${limit.maxDurationSeconds}"></td>
-    </tr>
-    </tbody>
-  </table>
-
-  <form class="card" th:action="@{/admin/policies/limits}" th:object="${sessionLimitForm}" method="post" style="margin-top:16px;">
-    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
-    <div class="form-grid">
-      <label>테넌트 ID
-        <input type="text" th:field="*{tenantId}" placeholder="tenant1" required />
-      </label>
-      <label>최대 세션 수
-        <input type="number" th:field="*{maxSessions}" min="0" placeholder="0" />
-      </label>
-      <label>세션 유휴 시간(초)
-        <input type="number" th:field="*{maxIdleSeconds}" min="0" placeholder="1800" />
-      </label>
-      <label>세션 최대 유지 시간(초)
-        <input type="number" th:field="*{maxDurationSeconds}" min="0" placeholder="0" />
-      </label>
-    </div>
-    <div style="margin-top:12px;">
-      <button type="submit">세션 제한 저장</button>
-    </div>
-  </form>
 
   <div class="grid" style="margin-top:16px; gap:16px;">
     <form class="card" th:action="@{/admin/policies/sessions/expire/tenant}" th:object="${tenantSessionExpireForm}" method="post">
@@ -345,6 +333,18 @@
         <input type="text" th:field="*{groupId}" placeholder="engineering" required />
       </label>
       <button type="submit" style="margin-top:12px;">해당 그룹 세션 만료</button>
+    </form>
+
+    <form class="card" th:action="@{/admin/policies/sessions/expire/user}" th:object="${tenantUserExpireForm}" method="post">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+      <h3>사용자 세션 만료</h3>
+      <label>테넌트 ID
+        <input type="text" th:field="*{tenantId}" placeholder="tenant1" required />
+      </label>
+      <label>사용자 ID
+        <input type="text" th:field="*{userId}" placeholder="alice" required />
+      </label>
+      <button type="submit" style="margin-top:12px;">해당 사용자 세션 만료</button>
     </form>
   </div>
 </section>

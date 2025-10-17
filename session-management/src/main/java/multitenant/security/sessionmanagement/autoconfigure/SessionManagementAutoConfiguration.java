@@ -17,8 +17,7 @@ import org.springframework.context.annotation.Import;
 @ComponentScan(basePackages = {
     "multitenant.security.policy",
     "multitenant.security.securitylevel",
-    "multitenant.security.session",
-    "multitenant.security.sessionlimit"
+    "multitenant.security.session"
 })
 public class SessionManagementAutoConfiguration {
 }

@@ -29,8 +29,6 @@ public class TimeWindowConditionEvaluator implements PolicyConditionEvaluator {
     try {
       TimeWindowCondition condition =
           objectMapper.readValue(rule.conditionValue(), TimeWindowCondition.class);
-      System.out.println(rule);
-      System.out.println(condition);
       if (condition.start() == null || condition.end() == null) {
         return false;
       }

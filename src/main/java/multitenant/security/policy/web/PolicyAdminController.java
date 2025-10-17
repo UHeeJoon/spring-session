@@ -1,27 +1,35 @@
 package multitenant.security.policy.web;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import multitenant.security.policy.application.admin.PolicyAdminService;
 import multitenant.security.policy.application.admin.PolicyTestOutcome;
 import multitenant.security.policy.domain.PolicyConditionType;
 import multitenant.security.policy.domain.PolicyEffect;
+import multitenant.security.policy.domain.PolicyScopeRole;
+import multitenant.security.policy.domain.PolicyScopeType;
+import multitenant.security.policy.domain.PolicyStatus;
+import multitenant.security.policy.domain.SessionPolicy;
+import multitenant.security.policy.domain.SessionPolicyRule;
+import multitenant.security.policy.domain.SessionPolicyScope;
 import multitenant.security.policy.filter.SessionPolicyFilter;
 import multitenant.security.policy.web.dto.PolicyCreationForm;
 import multitenant.security.policy.web.dto.PolicyTestForm;
 import multitenant.security.policy.web.dto.SecurityLevelActionForm;
 import multitenant.security.policy.web.dto.SessionExpirationForm;
-import multitenant.security.policy.web.dto.TenantSessionLimitForm;
 import multitenant.security.securitylevel.SecurityLevelState;
 import multitenant.security.securitylevel.service.SecurityLevelService;
-import multitenant.security.sessionlimit.domain.TenantSessionLimit;
-import multitenant.security.sessionlimit.service.TenantSessionLimitService;
 import multitenant.security.session.SessionInvalidationService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -39,17 +47,17 @@ public class PolicyAdminController {
 
   private final PolicyAdminService policyAdminService;
   private final SecurityLevelService securityLevelService;
-  private final TenantSessionLimitService tenantSessionLimitService;
   private final SessionInvalidationService sessionInvalidationService;
+  private final ObjectMapper objectMapper;
 
   public PolicyAdminController(PolicyAdminService policyAdminService,
       SecurityLevelService securityLevelService,
-      TenantSessionLimitService tenantSessionLimitService,
-      SessionInvalidationService sessionInvalidationService) {
+      SessionInvalidationService sessionInvalidationService,
+      ObjectMapper objectMapper) {
     this.policyAdminService = policyAdminService;
     this.securityLevelService = securityLevelService;
-    this.tenantSessionLimitService = tenantSessionLimitService;
     this.sessionInvalidationService = sessionInvalidationService;
+    this.objectMapper = objectMapper;
   }
 
   @GetMapping
@@ -67,6 +75,31 @@ public class PolicyAdminController {
     } catch (IllegalArgumentException ex) {
       redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
       redirectAttributes.addFlashAttribute("policyForm", policyForm);
+    }
+    return "redirect:/admin/policies";
+  }
+
+  @GetMapping("/{policyId}/edit")
+  public String editPolicy(@PathVariable Long policyId, Model model, HttpServletRequest request) {
+    SessionPolicy policy = policyAdminService.getPolicy(policyId);
+    PolicyCreationForm form = mapPolicyToForm(policy);
+    model.addAttribute("policyForm", form);
+    model.addAttribute("editingPolicyId", policyId);
+    prepareBaseModel(model, request);
+    return "admin/policies";
+  }
+
+  @PostMapping("/{policyId}/update")
+  public String updatePolicy(@PathVariable Long policyId,
+      @ModelAttribute PolicyCreationForm policyForm,
+      RedirectAttributes redirectAttributes) {
+    try {
+      policyAdminService.updatePolicy(policyId, policyForm);
+      redirectAttributes.addFlashAttribute("successMessage", "정책이 수정되었습니다.");
+    } catch (IllegalArgumentException ex) {
+      redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+      redirectAttributes.addFlashAttribute("policyForm", policyForm);
+      redirectAttributes.addFlashAttribute("editingPolicyId", policyId);
     }
     return "redirect:/admin/policies";
   }
@@ -152,31 +185,14 @@ public class PolicyAdminController {
     return "redirect:/admin/policies";
   }
 
-  @PostMapping("/limits")
-  public String upsertSessionLimit(@ModelAttribute TenantSessionLimitForm limitForm,
-      RedirectAttributes redirectAttributes) {
-    try {
-      int maxSessions = limitForm.getMaxSessions() == null ? 0 : limitForm.getMaxSessions();
-      int maxIdleSeconds =
-          limitForm.getMaxIdleSeconds() == null ? 0 : limitForm.getMaxIdleSeconds();
-      int maxDurationSeconds =
-          limitForm.getMaxDurationSeconds() == null ? 0 : limitForm.getMaxDurationSeconds();
-      TenantSessionLimit saved = tenantSessionLimitService
-          .upsert(limitForm.getTenantId(), maxSessions, maxIdleSeconds, maxDurationSeconds);
-      redirectAttributes.addFlashAttribute("successMessage",
-          String.format("테넌트 %s 세션 제한이 저장되었습니다.", saved.getTenantId()));
-    } catch (IllegalArgumentException ex) {
-      redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-      redirectAttributes.addFlashAttribute("sessionLimitForm", limitForm);
-    }
-    return "redirect:/admin/policies";
-  }
-
   @PostMapping("/sessions/expire/tenant")
   public String expireTenantSessions(@ModelAttribute SessionExpirationForm form,
       RedirectAttributes redirectAttributes) {
-    sessionInvalidationService.expireTenantSessions(form.getTenantId());
-    redirectAttributes.addFlashAttribute("successMessage", "테넌트 세션 만료가 요청되었습니다.");
+    var removed = sessionInvalidationService.expireTenantSessions(form.getTenantId());
+    redirectAttributes.addFlashAttribute("successMessage",
+        removed.isEmpty()
+            ? "해당 테넌트의 활성 세션이 없습니다."
+            : String.format("%d개의 세션이 만료되었습니다.", removed.size()));
     redirectAttributes.addFlashAttribute("tenantSessionExpireForm", form);
     return "redirect:/admin/policies";
   }
@@ -184,15 +200,35 @@ public class PolicyAdminController {
   @PostMapping("/sessions/expire/group")
   public String expireTenantGroupSessions(@ModelAttribute SessionExpirationForm form,
       RedirectAttributes redirectAttributes) {
-    sessionInvalidationService.expireTenantGroupSessions(form.getTenantId(), form.getGroupId());
-    redirectAttributes.addFlashAttribute("successMessage", "테넌트 그룹 세션 만료가 요청되었습니다.");
+    var removed = sessionInvalidationService.expireTenantGroupSessions(
+        form.getTenantId(), form.getGroupId());
+    redirectAttributes.addFlashAttribute("successMessage",
+        removed.isEmpty()
+            ? "해당 조건과 일치하는 세션이 없습니다."
+            : String.format("%d개의 세션이 만료되었습니다.", removed.size()));
     redirectAttributes.addFlashAttribute("tenantGroupExpireForm", form);
+    return "redirect:/admin/policies";
+  }
+
+  @PostMapping("/sessions/expire/user")
+  public String expireTenantUserSessions(@ModelAttribute SessionExpirationForm form,
+      RedirectAttributes redirectAttributes) {
+    var removed = sessionInvalidationService.expireTenantUserSessions(
+        form.getTenantId(), form.getUserId());
+    redirectAttributes.addFlashAttribute("successMessage",
+        removed.isEmpty()
+            ? "해당 사용자의 활성 세션이 없습니다."
+            : String.format("%d개의 세션이 만료되었습니다.", removed.size()));
+    redirectAttributes.addFlashAttribute("tenantUserExpireForm", form);
     return "redirect:/admin/policies";
   }
 
   private void prepareBaseModel(Model model, HttpServletRequest request) {
     if (!model.containsAttribute("policyForm")) {
       model.addAttribute("policyForm", new PolicyCreationForm());
+    }
+    if (!model.containsAttribute("editingPolicyId")) {
+      model.addAttribute("editingPolicyId", null);
     }
     if (!model.containsAttribute("testForm")) {
       PolicyTestForm form = new PolicyTestForm();
@@ -224,13 +260,6 @@ public class PolicyAdminController {
     model.addAttribute("zoneId", ZoneId.systemDefault().getId());
     enrichSessionAttributes(model, request.getSession(false));
     populateSecurityLevel(model, form);
-    if (!model.containsAttribute("sessionLimitForm")) {
-      TenantSessionLimitForm limitForm = new TenantSessionLimitForm();
-      if (form != null) {
-        limitForm.setTenantId(form.getTenantId());
-      }
-      model.addAttribute("sessionLimitForm", limitForm);
-    }
     if (!model.containsAttribute("tenantSessionExpireForm")) {
       SessionExpirationForm tenantExpireForm = new SessionExpirationForm();
       if (form != null) {
@@ -242,10 +271,18 @@ public class PolicyAdminController {
       SessionExpirationForm tenantGroupExpireForm = new SessionExpirationForm();
       if (form != null) {
         tenantGroupExpireForm.setTenantId(form.getTenantId());
+        tenantGroupExpireForm.setGroupId(form.getGroupIds());
       }
       model.addAttribute("tenantGroupExpireForm", tenantGroupExpireForm);
     }
-    model.addAttribute("tenantSessionLimits", tenantSessionLimitService.findAll());
+    if (!model.containsAttribute("tenantUserExpireForm")) {
+      SessionExpirationForm tenantUserExpireForm = new SessionExpirationForm();
+      if (form != null) {
+        tenantUserExpireForm.setTenantId(form.getTenantId());
+        tenantUserExpireForm.setUserId(form.getUserId());
+      }
+      model.addAttribute("tenantUserExpireForm", tenantUserExpireForm);
+    }
   }
 
   private void enrichSessionAttributes(Model model, HttpSession session) {
@@ -304,5 +341,125 @@ public class PolicyAdminController {
     model.addAttribute("securityLevelState", state);
     model.addAttribute("securityEvents",
         securityLevelService.recentActions(testForm.getTenantId(), testForm.getUserId()));
+  }
+
+  private PolicyCreationForm mapPolicyToForm(SessionPolicy policy) {
+    PolicyCreationForm form = new PolicyCreationForm();
+    form.setName(policy.name());
+    form.setPriority(policy.order());
+    form.setActive(policy.status() == PolicyStatus.ACTIVE);
+
+    List<SessionPolicyScope> assignments = policy.assignments();
+    List<String> tenantIncludes = new ArrayList<>();
+    List<String> groupIncludes = new ArrayList<>();
+    List<String> groupExcludes = new ArrayList<>();
+    List<String> userIncludes = new ArrayList<>();
+    List<String> userExcludes = new ArrayList<>();
+
+    for (SessionPolicyScope scope : assignments) {
+      if (!scope.isPolicyScope() || !StringUtils.hasText(scope.scopeValue())) {
+        continue;
+      }
+      boolean excluded = scope.scopeRole() == PolicyScopeRole.EXCLUDE;
+      String value = scope.scopeValue().trim();
+      switch (scope.scopeType()) {
+        case TENANT -> {
+          if (!excluded) {
+            tenantIncludes.add(value);
+          }
+        }
+        case GROUP -> {
+          if (excluded) {
+            groupExcludes.add(value);
+          } else {
+            groupIncludes.add(value);
+          }
+        }
+        case USER -> {
+          if (excluded) {
+            userExcludes.add(value);
+          } else {
+            userIncludes.add(value);
+          }
+        }
+      }
+    }
+
+    if (!tenantIncludes.isEmpty()) {
+      form.setTenantId(tenantIncludes.getFirst());
+    }
+    form.setGroupIds(joinCsv(groupIncludes));
+    form.setExcludedGroupIds(joinCsv(groupExcludes));
+    form.setUserIds(joinCsv(userIncludes));
+    form.setExcludedUserIds(joinCsv(userExcludes));
+
+    if (!policy.rules().isEmpty()) {
+      SessionPolicyRule rule = policy.rules().getFirst();
+      form.setConditionType(rule.conditionType());
+      form.setEffect(rule.effect());
+      form.setMaxSessions(rule.sessionMaxSessions() == 0 ? null : rule.sessionMaxSessions());
+      form.setMaxIdleMinutes(rule.sessionIdleTimeoutMinutes());
+      form.setMaxDurationMinutes(rule.sessionMaxLifetimeMinutes());
+      populateConditionFields(form, rule);
+    }
+    return form;
+  }
+
+  private void populateConditionFields(PolicyCreationForm form, SessionPolicyRule rule) {
+    try {
+      if (rule.conditionType() == PolicyConditionType.TIME_WINDOW) {
+        JsonNode node = objectMapper.readTree(rule.conditionValue());
+        form.setTimeStart(textOrNull(node, "start"));
+        form.setTimeEnd(textOrNull(node, "end"));
+        form.setTimeZoneId(textOrNull(node, "zone"));
+      } else if (rule.conditionType() == PolicyConditionType.IP_RANGE) {
+        JsonNode node = objectMapper.readTree(rule.conditionValue());
+        form.setIpCidrs(arrayToLines(node == null ? null : node.get("cidr")));
+      } else if (rule.conditionType() == PolicyConditionType.LOCATION) {
+        JsonNode node = objectMapper.readTree(rule.conditionValue());
+        form.setCountries(arrayToLines(node == null ? null : node.get("countries")));
+      }
+    } catch (JsonProcessingException ex) {
+      form.setTimeStart(null);
+      form.setTimeEnd(null);
+      form.setTimeZoneId(null);
+      form.setIpCidrs(null);
+      form.setCountries(null);
+    }
+  }
+
+  private String textOrNull(JsonNode node, String field) {
+    if (node == null) {
+      return null;
+    }
+    JsonNode value = node.get(field);
+    if (value == null || value.isNull()) {
+      return null;
+    }
+    String text = value.asText();
+    return StringUtils.hasText(text) ? text : null;
+  }
+
+  private String arrayToLines(JsonNode arrayNode) {
+    if (arrayNode == null || !arrayNode.isArray() || arrayNode.isEmpty()) {
+      return null;
+    }
+    List<String> values = new ArrayList<>();
+    arrayNode.forEach(element -> {
+      if (element != null && !element.isNull() && StringUtils.hasText(element.asText())) {
+        values.add(element.asText().trim());
+      }
+    });
+    return values.isEmpty() ? null : String.join("\n", values);
+  }
+
+  private String joinCsv(List<String> values) {
+    if (values == null || values.isEmpty()) {
+      return null;
+    }
+    return values.stream()
+        .filter(StringUtils::hasText)
+        .map(String::trim)
+        .collect(Collectors.joining(","));
   }
 }

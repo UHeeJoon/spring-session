@@ -6,6 +6,7 @@ public class SessionExpirationForm implements Serializable {
 
   private String tenantId;
   private String groupId;
+  private String userId;
 
   public String getTenantId() {
     return tenantId;
@@ -21,5 +22,13 @@ public class SessionExpirationForm implements Serializable {
 
   public void setGroupId(String groupId) {
     this.groupId = groupId;
+  }
+
+  public String getUserId() {
+    return userId;
+  }
+
+  public void setUserId(String userId) {
+    this.userId = userId;
   }
 }

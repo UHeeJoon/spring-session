@@ -25,7 +25,10 @@ public record PolicySummary(
       String conditionType,
       String conditionValue,
       String effect,
-      PolicyStatus status
+      PolicyStatus status,
+      Integer maxSessions,
+      Integer idleTimeoutMinutes,
+      Integer maxLifetimeMinutes
   ) {
     public static PolicySummaryRule from(SessionPolicyRule rule) {
       return new PolicySummaryRule(
@@ -34,7 +37,10 @@ public record PolicySummary(
           rule.conditionType().name(),
           rule.conditionValue(),
           rule.effect().name(),
-          rule.status()
+          rule.status(),
+          rule.sessionMaxSessions() == 0 ? null : rule.sessionMaxSessions(),
+          rule.sessionIdleTimeoutMinutes(),
+          rule.sessionMaxLifetimeMinutes()
       );
     }
   }

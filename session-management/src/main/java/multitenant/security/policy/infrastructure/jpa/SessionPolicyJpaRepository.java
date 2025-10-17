@@ -10,46 +10,46 @@ import org.springframework.data.repository.query.Param;
 
 public interface SessionPolicyJpaRepository extends JpaRepository<SessionPolicy, Long> {
 
-  @EntityGraph(attributePaths = {"assignments", "rules", "rules.exclusions"})
+  @EntityGraph(attributePaths = {"scopes", "rules", "rules.scopes"})
   @Query("""
       select distinct p from SessionPolicy p
-      left join fetch p.assignments a
+      left join fetch p.scopes s
       left join fetch p.rules r
-      left join fetch r.exclusions e
+      left join fetch r.scopes rs
       where p.status = multitenant.security.policy.domain.PolicyStatus.ACTIVE
       order by p.orderValue asc, p.id asc
       """)
   List<SessionPolicy> findAllActive();
 
-  @EntityGraph(attributePaths = {"assignments", "rules", "rules.exclusions"})
+  @EntityGraph(attributePaths = {"scopes", "rules", "rules.scopes"})
   @Query("""
       select distinct p from SessionPolicy p
-      left join fetch p.assignments a
+      left join fetch p.scopes s
       left join fetch p.rules r
-      left join fetch r.exclusions e
+      left join fetch r.scopes rs
       order by p.orderValue asc, p.id asc
       """)
   List<SessionPolicy> findAllWithRelations();
 
-  @EntityGraph(attributePaths = {"assignments", "rules", "rules.exclusions"})
+  @EntityGraph(attributePaths = {"scopes", "rules", "rules.scopes"})
   @Query("""
       select distinct p from SessionPolicy p
-      left join fetch p.assignments a
+      left join fetch p.scopes s
       left join fetch p.rules r
-      left join fetch r.exclusions e
+      left join fetch r.scopes rs
       where p.status = multitenant.security.policy.domain.PolicyStatus.ACTIVE
         and exists (
-          select 1 from SessionPolicyAssignment sa
+          select 1 from SessionPolicyScope sa
           where sa.policy = p
             and sa.scopeType = multitenant.security.policy.domain.PolicyScopeType.TENANT
             and lower(sa.scopeValue) = lower(:tenantId)
-            and sa.excluded = false
+            and sa.scopeRole = multitenant.security.policy.domain.PolicyScopeRole.INCLUDE
         )
       order by p.orderValue asc, p.id asc
       """)
   List<SessionPolicy> findActiveForTenant(@Param("tenantId") String tenantId);
 
   @Override
-  @EntityGraph(attributePaths = {"assignments", "rules", "rules.exclusions"})
+  @EntityGraph(attributePaths = {"scopes", "rules", "rules.scopes"})
   Optional<SessionPolicy> findById(Long id);
 }

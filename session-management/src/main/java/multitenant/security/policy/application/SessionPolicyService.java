@@ -1,5 +1,6 @@
 package multitenant.security.policy.application;
 
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -9,8 +10,9 @@ import multitenant.security.policy.domain.PolicyConditionType;
 import multitenant.security.policy.domain.PolicyEvaluationContext;
 import multitenant.security.policy.domain.PolicyScopeType;
 import multitenant.security.policy.domain.SessionPolicy;
-import multitenant.security.policy.domain.SessionPolicyAssignment;
+import multitenant.security.policy.domain.SessionPolicyScope;
 import multitenant.security.policy.domain.SessionPolicyRule;
+import multitenant.security.policy.domain.SessionLimitSettings;
 import multitenant.security.policy.domain.condition.PolicyConditionEvaluator;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyRepository;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,8 @@ public class SessionPolicyService {
 
   private final SessionPolicyRepository sessionPolicyRepository;
   private final Map<PolicyConditionType, PolicyConditionEvaluator> evaluatorByType;
+  private static final SessionLimitSettings DEFAULT_LIMIT =
+      new SessionLimitSettings(0, Duration.ofMinutes(30), Duration.ZERO);
 
   public SessionPolicyService(SessionPolicyRepository sessionPolicyRepository,
       List<PolicyConditionEvaluator> evaluators) {
@@ -30,7 +34,7 @@ public class SessionPolicyService {
 
   public PolicyEvaluationResult evaluate(PolicyEvaluationContext context) {
     if (!hasTenantContext(context)) {
-      return PolicyEvaluationResult.allowDefault();
+      return PolicyEvaluationResult.allowDefault(DEFAULT_LIMIT);
     }
 
     List<SessionPolicy> policies = sessionPolicyRepository.findAllActive();
@@ -46,13 +50,14 @@ public class SessionPolicyService {
         if (evaluator == null || !evaluator.matches(rule, context)) {
           continue;
         }
+        SessionLimitSettings limits = limitsFrom(rule);
         return switch (rule.effect()) {
-          case DENY -> PolicyEvaluationResult.deny(policy, rule);
-          case ALLOW -> PolicyEvaluationResult.allow(policy, rule);
+          case DENY -> PolicyEvaluationResult.deny(policy, rule, limits);
+          case ALLOW -> PolicyEvaluationResult.allow(policy, rule, limits);
         };
       }
     }
-    return PolicyEvaluationResult.allowDefault();
+    return PolicyEvaluationResult.allowDefault(DEFAULT_LIMIT);
   }
 
   private boolean hasTenantContext(PolicyEvaluationContext context) {
@@ -69,15 +74,15 @@ public class SessionPolicyService {
   }
 
   private boolean appliesToContext(SessionPolicy policy, PolicyEvaluationContext context) {
-    List<SessionPolicyAssignment> assignments = policy.assignments();
+    List<SessionPolicyScope> assignments = policy.assignments();
     if (assignments.isEmpty()) {
       return policy.defaultPolicy();
     }
 
-    Map<Boolean, List<SessionPolicyAssignment>> partitioned = assignments.stream()
-        .collect(Collectors.partitioningBy(SessionPolicyAssignment::excluded));
-    List<SessionPolicyAssignment> includes = partitioned.getOrDefault(Boolean.FALSE, List.of());
-    List<SessionPolicyAssignment> excludes = partitioned.getOrDefault(Boolean.TRUE, List.of());
+    Map<Boolean, List<SessionPolicyScope>> partitioned = assignments.stream()
+        .collect(Collectors.partitioningBy(SessionPolicyScope::excluded));
+    List<SessionPolicyScope> includes = partitioned.getOrDefault(Boolean.FALSE, List.of());
+    List<SessionPolicyScope> excludes = partitioned.getOrDefault(Boolean.TRUE, List.of());
 
     if (matchesAny(excludes, context)) {
       return false;
@@ -87,8 +92,8 @@ public class SessionPolicyService {
       return policy.defaultPolicy();
     }
 
-    Map<PolicyScopeType, List<SessionPolicyAssignment>> includesByType = includes.stream()
-        .collect(Collectors.groupingBy(SessionPolicyAssignment::scopeType));
+    Map<PolicyScopeType, List<SessionPolicyScope>> includesByType = includes.stream()
+        .collect(Collectors.groupingBy(SessionPolicyScope::scopeType));
 
     // Tenant assignments are mandatory if provided (our UI always adds one)
     if (!matchesIncludesForType(includesByType.get(PolicyScopeType.TENANT),
@@ -109,7 +114,7 @@ public class SessionPolicyService {
     return true;
   }
 
-  private boolean matchesAssignment(SessionPolicyAssignment assignment,
+  private boolean matchesAssignment(SessionPolicyScope assignment,
       PolicyEvaluationContext context) {
     return assignment.matches(
         context.tenantId(),
@@ -118,22 +123,49 @@ public class SessionPolicyService {
     );
   }
 
-  private boolean matchesAny(List<SessionPolicyAssignment> assignments,
+  private boolean matchesAny(List<SessionPolicyScope> assignments,
       PolicyEvaluationContext context) {
     return assignments != null && assignments.stream()
         .anyMatch(assignment -> matchesAssignment(assignment, context));
   }
 
-  private boolean matchesIncludesForType(List<SessionPolicyAssignment> assignments,
+  private boolean matchesIncludesForType(List<SessionPolicyScope> assignments,
       String tenantId, String userId, Set<String> groupIds) {
     if (assignments == null || assignments.isEmpty()) {
       return true;
     }
-    for (SessionPolicyAssignment assignment : assignments) {
+    for (SessionPolicyScope assignment : assignments) {
       if (assignment.matches(tenantId, userId, groupIds)) {
         return true;
       }
     }
     return false;
+  }
+
+  private SessionLimitSettings limitsFrom(SessionPolicyRule rule) {
+    if (rule == null) {
+      return DEFAULT_LIMIT;
+    }
+    Integer ruleIdleMinutes = rule.sessionIdleTimeoutMinutes();
+    Integer ruleLifetimeMinutes = rule.sessionMaxLifetimeMinutes();
+    int ruleMaxSessions = rule.sessionMaxSessions();
+
+    boolean usesDefault = (ruleMaxSessions <= 0)
+        && ruleIdleMinutes == null
+        && ruleLifetimeMinutes == null;
+    if (usesDefault) {
+      return DEFAULT_LIMIT;
+    }
+
+    Duration idle = minutesToDuration(ruleIdleMinutes);
+    Duration lifetime = minutesToDuration(ruleLifetimeMinutes);
+    return new SessionLimitSettings(ruleMaxSessions, idle, lifetime);
+  }
+
+  private Duration minutesToDuration(Integer minutes) {
+    if (minutes == null || minutes <= 0) {
+      return Duration.ZERO;
+    }
+    return Duration.ofMinutes(minutes);
   }
 }

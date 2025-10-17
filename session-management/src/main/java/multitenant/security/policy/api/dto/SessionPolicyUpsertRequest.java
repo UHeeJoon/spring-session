@@ -61,7 +61,16 @@ public record SessionPolicyUpsertRequest(
 
     @Schema(description = "조건 종료 시간(HH:mm)", example = "18:00")
     @Pattern(regexp = "^$|^[0-2]\\d:[0-5]\\d$", message = "시간은 HH:mm 형식이어야 합니다.")
-    String timeEnd
+    String timeEnd,
+
+    @Schema(description = "최대 동시 세션 수(0은 무제한)", example = "3")
+    Integer maxSessions,
+
+    @Schema(description = "최대 유휴 시간(분)", example = "30")
+    Integer maxIdleMinutes,
+
+    @Schema(description = "최대 세션 수명(분)", example = "480")
+    Integer maxDurationMinutes
 ) {
 
   public PolicyCreationForm toForm() {
@@ -81,6 +90,9 @@ public record SessionPolicyUpsertRequest(
     form.setTimeZoneId(timeZoneId);
     form.setTimeStart(timeStart);
     form.setTimeEnd(timeEnd);
+    form.setMaxSessions(maxSessions);
+    form.setMaxIdleMinutes(maxIdleMinutes);
+    form.setMaxDurationMinutes(maxDurationMinutes);
     return form;
   }
 

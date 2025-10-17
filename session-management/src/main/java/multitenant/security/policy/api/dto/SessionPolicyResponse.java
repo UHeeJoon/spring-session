@@ -5,9 +5,8 @@ import java.util.List;
 import multitenant.security.policy.domain.PolicyStatus;
 import multitenant.security.policy.domain.PolicyScopeType;
 import multitenant.security.policy.domain.SessionPolicy;
-import multitenant.security.policy.domain.SessionPolicyAssignment;
 import multitenant.security.policy.domain.SessionPolicyRule;
-import multitenant.security.policy.domain.SessionRuleExclusion;
+import multitenant.security.policy.domain.SessionPolicyScope;
 
 public record SessionPolicyResponse(
     Long id,
@@ -45,7 +44,7 @@ public record SessionPolicyResponse(
       Instant createdAt,
       Instant updatedAt
   ) {
-    public static AssignmentResponse from(SessionPolicyAssignment assignment) {
+    public static AssignmentResponse from(SessionPolicyScope assignment) {
       return new AssignmentResponse(
           assignment.id(),
           assignment.scopeType(),
@@ -67,6 +66,7 @@ public record SessionPolicyResponse(
       String effect,
       Integer sessionMaxLifetimeMinutes,
       Integer sessionIdleTimeoutMinutes,
+      Integer sessionMaxSessions,
       boolean persistentCookie,
       String mfaRequired,
       String mfaFrequency,
@@ -86,6 +86,7 @@ public record SessionPolicyResponse(
           rule.effect() == null ? "ALLOW" : rule.effect().name(),
           rule.sessionMaxLifetimeMinutes(),
           rule.sessionIdleTimeoutMinutes(),
+          rule.sessionMaxSessions() == 0 ? null : rule.sessionMaxSessions(),
           rule.persistentCookie(),
           rule.mfaRequired(),
           rule.mfaFrequency(),
@@ -103,7 +104,7 @@ public record SessionPolicyResponse(
       String scopeValue,
       Instant createdAt
   ) {
-    public static RuleExclusionResponse from(SessionRuleExclusion exclusion) {
+    public static RuleExclusionResponse from(SessionPolicyScope exclusion) {
       return new RuleExclusionResponse(
           exclusion.id(),
           exclusion.scopeType(),

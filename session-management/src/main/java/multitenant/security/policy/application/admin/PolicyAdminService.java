@@ -24,7 +24,7 @@ import multitenant.security.policy.domain.PolicyEffect;
 import multitenant.security.policy.domain.PolicyScopeType;
 import multitenant.security.policy.domain.PolicyStatus;
 import multitenant.security.policy.domain.SessionPolicy;
-import multitenant.security.policy.domain.SessionPolicyAssignment;
+import multitenant.security.policy.domain.SessionPolicyScope;
 import multitenant.security.policy.domain.SessionPolicyRule;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyJpaRepository;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyRepository;
@@ -149,7 +149,7 @@ public class PolicyAdminService {
 
   private void appendAssignments(SessionPolicy policyEntity, PolicyCreationForm form,
       Instant now) {
-    List<SessionPolicyAssignment> assignments = new java.util.ArrayList<>();
+    List<SessionPolicyScope> assignments = new java.util.ArrayList<>();
 
     Set<String> groupIds = parseTokenSet(form.getGroupIds());
     Set<String> excludedGroupIds = parseTokenSet(form.getExcludedGroupIds());
@@ -160,17 +160,17 @@ public class PolicyAdminService {
     ensureDisjoint(userIds, excludedUserIds, "사용자 ID");
 
     // tenant include (required)
-    assignments.add(SessionPolicyAssignment.create(null, PolicyScopeType.TENANT,
+    assignments.add(SessionPolicyScope.policyScope(null, PolicyScopeType.TENANT,
         form.getTenantId().trim(), false, now, 0L));
 
-    groupIds.forEach(group -> assignments.add(SessionPolicyAssignment.create(null,
+    groupIds.forEach(group -> assignments.add(SessionPolicyScope.policyScope(null,
         PolicyScopeType.GROUP, group, false, now, 0L)));
-    excludedGroupIds.forEach(group -> assignments.add(SessionPolicyAssignment.create(null,
+    excludedGroupIds.forEach(group -> assignments.add(SessionPolicyScope.policyScope(null,
         PolicyScopeType.GROUP, group, true, now, 0L)));
 
-    userIds.forEach(user -> assignments.add(SessionPolicyAssignment.create(null,
+    userIds.forEach(user -> assignments.add(SessionPolicyScope.policyScope(null,
         PolicyScopeType.USER, user, false, now, 0L)));
-    excludedUserIds.forEach(user -> assignments.add(SessionPolicyAssignment.create(null,
+    excludedUserIds.forEach(user -> assignments.add(SessionPolicyScope.policyScope(null,
         PolicyScopeType.USER, user, true, now, 0L)));
 
     policyEntity.replaceAssignments(assignments);
@@ -188,14 +188,18 @@ public class PolicyAdminService {
         now,
         0L);
 
+    ruleEntity.applySessionLimits(normalizeSessions(form.getMaxSessions()),
+        normalizeMinutes(form.getMaxIdleMinutes()),
+        normalizeMinutes(form.getMaxDurationMinutes()));
+
     policyEntity.replaceRules(List.of(ruleEntity));
   }
 
   private PolicySummary toSummary(SessionPolicy policy) {
     Map<PolicyScopeType, Map<Boolean, List<String>>> grouped = policy.assignments().stream()
-        .collect(Collectors.groupingBy(SessionPolicyAssignment::scopeType,
-            Collectors.groupingBy(SessionPolicyAssignment::excluded,
-                Collectors.mapping(SessionPolicyAssignment::scopeValue,
+        .collect(Collectors.groupingBy(SessionPolicyScope::scopeType,
+            Collectors.groupingBy(SessionPolicyScope::excluded,
+                Collectors.mapping(SessionPolicyScope::scopeValue,
                     Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new),
                         list -> list.stream().toList())))));
 
@@ -285,6 +289,7 @@ public class PolicyAdminService {
         case TIME_WINDOW -> objectMapper.writeValueAsString(buildTimeWindowPayload(form));
         case IP_RANGE -> objectMapper.writeValueAsString(buildIpRangePayload(form));
         case LOCATION -> objectMapper.writeValueAsString(buildLocationPayload(form));
+        case ANY -> objectMapper.writeValueAsString(Map.of());
       };
     } catch (JsonProcessingException ex) {
       throw new IllegalArgumentException("조건 값을 직렬화하는 중 오류가 발생했습니다.", ex);
@@ -348,5 +353,19 @@ public class PolicyAdminService {
 
   private String blankToNull(String value) {
     return StringUtils.hasText(value) ? value.trim() : null;
+  }
+
+  private Integer normalizeSessions(Integer value) {
+    if (value == null) {
+      return null;
+    }
+    return Math.max(0, value);
+  }
+
+  private Integer normalizeMinutes(Integer value) {
+    if (value == null || value <= 0) {
+      return null;
+    }
+    return value;
   }
 }

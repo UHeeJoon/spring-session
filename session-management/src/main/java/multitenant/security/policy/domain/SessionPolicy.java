@@ -62,7 +62,7 @@ public class SessionPolicy {
 
   @OneToMany(mappedBy = "policy", cascade = CascadeType.ALL, orphanRemoval = true,
       fetch = FetchType.LAZY)
-  private final Set<SessionPolicyAssignment> assignments = new LinkedHashSet<>();
+  private final Set<SessionPolicyScope> scopes = new LinkedHashSet<>();
 
   @OneToMany(mappedBy = "policy", cascade = CascadeType.ALL, orphanRemoval = true,
       fetch = FetchType.LAZY)
@@ -105,20 +105,22 @@ public class SessionPolicy {
     rules.forEach(rule -> rule.syncStatusWithPolicy(status, timestamp, actor));
   }
 
-  public void replaceAssignments(List<SessionPolicyAssignment> newAssignments) {
-    assignments.forEach(SessionPolicyAssignment::detach);
-    assignments.clear();
+  public void replaceAssignments(List<SessionPolicyScope> newAssignments) {
+    scopes.stream()
+        .filter(SessionPolicyScope::isPolicyScope)
+        .forEach(SessionPolicyScope::detach);
+    scopes.removeIf(SessionPolicyScope::isPolicyScope);
     if (newAssignments != null) {
       newAssignments.forEach(this::addAssignment);
     }
   }
 
-  public void addAssignment(SessionPolicyAssignment assignment) {
+  public void addAssignment(SessionPolicyScope assignment) {
     if (assignment == null) {
       return;
     }
-    assignment.attachTo(this);
-    assignments.add(assignment);
+    assignment.attachToPolicy(this);
+    scopes.add(assignment);
   }
 
   public void replaceRules(List<SessionPolicyRule> newRules) {
@@ -180,8 +182,10 @@ public class SessionPolicy {
     return status != null && status.isActive();
   }
 
-  public List<SessionPolicyAssignment> assignments() {
-    return List.copyOf(assignments);
+  public List<SessionPolicyScope> assignments() {
+    return scopes.stream()
+        .filter(SessionPolicyScope::isPolicyScope)
+        .toList();
   }
 
   public List<SessionPolicyRule> rules() {

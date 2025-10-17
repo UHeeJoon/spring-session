@@ -18,13 +18,13 @@ import multitenant.security.policy.domain.PolicyEffect;
 import multitenant.security.policy.domain.PolicyScopeType;
 import multitenant.security.policy.domain.PolicyStatus;
 import multitenant.security.policy.domain.SessionPolicy;
-import multitenant.security.policy.domain.SessionPolicyAssignment;
 import multitenant.security.policy.domain.SessionPolicyRule;
-import multitenant.security.policy.domain.SessionRuleExclusion;
+import multitenant.security.policy.domain.SessionPolicyScope;
 import multitenant.security.policy.domain.condition.IpRangeConditionEvaluator;
 import multitenant.security.policy.domain.condition.LocationConditionEvaluator;
 import multitenant.security.policy.domain.condition.PolicyConditionEvaluator;
 import multitenant.security.policy.domain.condition.TimeWindowConditionEvaluator;
+import multitenant.security.policy.domain.condition.AnyConditionEvaluator;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,11 +47,32 @@ class SessionPolicyServiceTests {
   @BeforeEach
   void setUp() {
     List<PolicyConditionEvaluator> evaluators = List.of(
+        new AnyConditionEvaluator(),
         new TimeWindowConditionEvaluator(objectMapper),
         new IpRangeConditionEvaluator(objectMapper),
         new LocationConditionEvaluator(objectMapper)
     );
     sessionPolicyService = new SessionPolicyService(sessionPolicyRepository, evaluators);
+  }
+
+  @Test
+  void denyWhenAnyConditionMatches() {
+    SessionPolicy policy = tenantPolicy("tenant1",
+        rule("deny-any", PolicyEffect.DENY, PolicyConditionType.ANY, "{}"));
+    given(sessionPolicyRepository.findAllActive()).willReturn(List.of(policy));
+
+    PolicyEvaluationContext context = new PolicyEvaluationContext(
+        "tenant1",
+        "alice",
+        Set.of(),
+        "10.0.0.10",
+        "KR",
+        ZonedDateTime.now());
+
+    PolicyEvaluationResult result = sessionPolicyService.evaluate(context);
+
+    assertThat(result.allowed()).isFalse();
+    assertThat(result.policyId()).isEqualTo(policy.id());
   }
 
   @Test
@@ -113,9 +134,9 @@ class SessionPolicyServiceTests {
         0L);
     ReflectionTestUtils.setField(policy, "id", 99L);
 
-    SessionPolicyAssignment includeTenant = assignment(nextId++, PolicyScopeType.TENANT,
+    SessionPolicyScope includeTenant = assignment(nextId++, PolicyScopeType.TENANT,
         "tenant1", false);
-    SessionPolicyAssignment excludeUser = assignment(nextId++, PolicyScopeType.USER,
+    SessionPolicyScope excludeUser = assignment(nextId++, PolicyScopeType.USER,
         "alice", true);
     SessionPolicyRule denyRule = rule("deny-all", PolicyEffect.DENY,
         PolicyConditionType.TIME_WINDOW,
@@ -204,7 +225,7 @@ class SessionPolicyServiceTests {
         Instant.now(),
         0L);
     ReflectionTestUtils.setField(policy, "id", nextId++);
-    SessionPolicyAssignment tenantAssignment = assignment(nextId++, PolicyScopeType.TENANT,
+    SessionPolicyScope tenantAssignment = assignment(nextId++, PolicyScopeType.TENANT,
         tenantId, false);
     policy.replaceAssignments(List.of(tenantAssignment));
     policy.replaceRules(List.of(rule));
@@ -216,16 +237,16 @@ class SessionPolicyServiceTests {
     SessionPolicyRule rule = SessionPolicyRule.create(null, name, 1, PolicyStatus.ACTIVE, type,
         conditionJson, effect, Instant.now(), 0L);
     ReflectionTestUtils.setField(rule, "id", nextId++);
-    SessionRuleExclusion exclusion = SessionRuleExclusion.create(null, PolicyScopeType.USER,
+    SessionPolicyScope exclusion = SessionPolicyScope.ruleScope(null, PolicyScopeType.USER,
         "nobody", Instant.now(), 0L);
     ReflectionTestUtils.setField(exclusion, "id", nextId++);
     rule.replaceExclusions(List.of(exclusion));
     return rule;
   }
 
-  private SessionPolicyAssignment assignment(long id, PolicyScopeType scopeType, String scopeValue,
+  private SessionPolicyScope assignment(long id, PolicyScopeType scopeType, String scopeValue,
       boolean excluded) {
-    SessionPolicyAssignment assignment = SessionPolicyAssignment.create(null, scopeType,
+    SessionPolicyScope assignment = SessionPolicyScope.policyScope(null, scopeType,
         scopeValue, excluded, Instant.now(), 0L);
     ReflectionTestUtils.setField(assignment, "id", id);
     return assignment;

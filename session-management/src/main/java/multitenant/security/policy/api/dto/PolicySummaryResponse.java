@@ -43,7 +43,10 @@ public record PolicySummaryResponse(
       String conditionType,
       String conditionValue,
       String effect,
-      PolicyStatus status
+      PolicyStatus status,
+      Integer maxSessions,
+      Integer idleTimeoutMinutes,
+      Integer maxLifetimeMinutes
   ) {
     public static PolicySummaryRuleResponse from(PolicySummaryRule rule) {
       return new PolicySummaryRuleResponse(
@@ -52,7 +55,10 @@ public record PolicySummaryResponse(
           rule.conditionType(),
           rule.conditionValue(),
           rule.effect(),
-          rule.status()
+          rule.status(),
+          rule.maxSessions(),
+          rule.idleTimeoutMinutes(),
+          rule.maxLifetimeMinutes()
       );
     }
   }

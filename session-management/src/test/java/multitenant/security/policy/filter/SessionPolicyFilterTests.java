@@ -19,13 +19,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import multitenant.security.policy.domain.PolicyEvaluationContext;
 import multitenant.security.policy.application.PolicyEvaluationResult;
 import multitenant.security.policy.application.SessionPolicyService;
+import multitenant.security.policy.domain.PolicyEvaluationContext;
+import multitenant.security.policy.domain.SessionLimitSettings;
 import multitenant.security.securitylevel.SecurityLevel;
 import multitenant.security.securitylevel.service.SecurityLevelService;
-import multitenant.security.sessionlimit.service.SessionLimitSettings;
-import multitenant.security.sessionlimit.service.TenantSessionLimitService;
+import multitenant.security.session.SessionLimitSupport;
+import multitenant.security.session.SessionPrincipalRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -41,8 +42,8 @@ class SessionPolicyFilterTests {
 
   private SessionPolicyService sessionPolicyService;
   private SecurityLevelService securityLevelService;
-  private TenantSessionLimitService tenantSessionLimitService;
   private FindByIndexNameSessionRepository<? extends Session> sessionRepository;
+  private SessionPrincipalRegistry sessionPrincipalRegistry;
   private Clock clock;
   private SessionPolicyFilter filter;
 
@@ -50,14 +51,15 @@ class SessionPolicyFilterTests {
   void setUp() {
     sessionPolicyService = Mockito.mock(SessionPolicyService.class);
     securityLevelService = Mockito.mock(SecurityLevelService.class);
-    tenantSessionLimitService = Mockito.mock(TenantSessionLimitService.class);
     sessionRepository = Mockito.mock(FindByIndexNameSessionRepository.class);
+    sessionPrincipalRegistry = new SessionPrincipalRegistry();
     clock = Clock.fixed(Instant.parse("2025-01-01T00:00:00Z"), ZoneOffset.UTC);
     filter = new SessionPolicyFilter(sessionPolicyService, securityLevelService,
-        tenantSessionLimitService, sessionRepository, clock);
+        sessionPrincipalRegistry, sessionRepository, clock);
 
     given(sessionPolicyService.evaluate(any(PolicyEvaluationContext.class)))
-        .willReturn(PolicyEvaluationResult.allowDefault());
+        .willReturn(PolicyEvaluationResult.allowDefault(new SessionLimitSettings(0,
+            Duration.ofMinutes(30), Duration.ZERO)));
     given(securityLevelService.resolveSecurityLevel(anyString(), anyString()))
         .willReturn(SecurityLevel.LOW);
   }
@@ -65,7 +67,8 @@ class SessionPolicyFilterTests {
   @Test
   void appliesIdleTimeoutFromTenantSettings() throws Exception {
     SessionLimitSettings settings = new SessionLimitSettings(0, Duration.ofMinutes(5), Duration.ZERO);
-    given(tenantSessionLimitService.resolveForTenant("tenant1")).willReturn(settings);
+    given(sessionPolicyService.evaluate(any(PolicyEvaluationContext.class)))
+        .willReturn(PolicyEvaluationResult.allow(null, null, settings));
     given(sessionRepository.findByIndexNameAndIndexValue(anyString(), anyString()))
         .willReturn(Map.of());
 
@@ -88,7 +91,8 @@ class SessionPolicyFilterTests {
   void exceedsAbsoluteDurationInvalidatesSession() {
     SessionLimitSettings settings = new SessionLimitSettings(0, Duration.ofMinutes(30),
         Duration.ofMinutes(10));
-    given(tenantSessionLimitService.resolveForTenant("tenant1")).willReturn(settings);
+    given(sessionPolicyService.evaluate(any(PolicyEvaluationContext.class)))
+        .willReturn(PolicyEvaluationResult.allow(null, null, settings));
     given(sessionRepository.findByIndexNameAndIndexValue(anyString(), anyString()))
         .willReturn(Map.of());
 
@@ -108,7 +112,8 @@ class SessionPolicyFilterTests {
   @Test
   void zeroIdleTimeoutDisablesExpiration() throws Exception {
     SessionLimitSettings settings = new SessionLimitSettings(0, Duration.ZERO, Duration.ZERO);
-    given(tenantSessionLimitService.resolveForTenant("tenant1")).willReturn(settings);
+    given(sessionPolicyService.evaluate(any(PolicyEvaluationContext.class)))
+        .willReturn(PolicyEvaluationResult.allow(null, null, settings));
     given(sessionRepository.findByIndexNameAndIndexValue(anyString(), anyString()))
         .willReturn(Map.of());
 
@@ -129,7 +134,8 @@ class SessionPolicyFilterTests {
   void enforcesMaxSessionsByRemovingOldOnes() throws Exception {
     SessionLimitSettings settings = new SessionLimitSettings(1, Duration.ofMinutes(30),
         Duration.ZERO);
-    given(tenantSessionLimitService.resolveForTenant("tenant1")).willReturn(settings);
+    given(sessionPolicyService.evaluate(any(PolicyEvaluationContext.class)))
+        .willReturn(PolicyEvaluationResult.allow(null, null, settings));
 
     MapSession olderSession = new MapSession("old-1");
     olderSession.setLastAccessedTime(clock.instant().minusSeconds(600));
@@ -141,7 +147,7 @@ class SessionPolicyFilterTests {
         newerSession.getId(), newerSession
     );
     given(sessionRepository.findByIndexNameAndIndexValue(
-        TenantSessionLimitService.SESSION_INDEX_KEY_ATTRIBUTE, "tenant1:alice"))
+        SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE, "tenant1:alice"))
         .willAnswer(invocation -> existingSessions);
 
     MockHttpSession session = new MockHttpSession();
@@ -154,8 +160,10 @@ class SessionPolicyFilterTests {
 
     filter.doFilter(request, response, new MockFilterChain());
 
-    assertThat(session.getAttribute(TenantSessionLimitService.SESSION_INDEX_KEY_ATTRIBUTE))
+    assertThat(session.getAttribute(SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE))
         .isEqualTo("tenant1:alice");
+    assertThat(sessionPrincipalRegistry.principalsForTenant("tenant1"))
+        .contains("tenant1:alice");
     verify(sessionRepository).deleteById("old-1");
     verify(sessionRepository).deleteById("old-2");
     verify(sessionRepository, never()).deleteById(session.getId());

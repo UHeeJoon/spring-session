@@ -14,8 +14,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,6 +62,9 @@ public class SessionPolicyRule {
   @Column(name = "session_idle_timeout_minutes")
   private Integer sessionIdleTimeoutMinutes;
 
+  @Column(name = "session_max_sessions", nullable = false)
+  private int sessionMaxSessions = 0;
+
   @Column(name = "persistent_cookie", nullable = false)
   private boolean persistentCookie = false;
 
@@ -90,12 +91,13 @@ public class SessionPolicyRule {
 
   @OneToMany(mappedBy = "rule", cascade = CascadeType.ALL, orphanRemoval = true,
       fetch = FetchType.LAZY)
-  private final Set<SessionRuleExclusion> exclusions = new LinkedHashSet<>();
+  private final Set<SessionPolicyScope> scopes = new LinkedHashSet<>();
 
   private SessionPolicyRule(SessionPolicy policy, String name, int orderValue,
       PolicyStatus status, PolicyConditionType conditionType, String conditionValue,
       PolicyEffect effect, Integer sessionMaxLifetimeMinutes, Integer sessionIdleTimeoutMinutes,
-      boolean persistentCookie, String mfaRequired, String mfaFrequency, Integer mfaLifetimeMinutes,
+      Integer sessionMaxSessions, boolean persistentCookie, String mfaRequired, String mfaFrequency,
+      Integer mfaLifetimeMinutes,
       Instant timestamp, Long actor) {
     this.policy = policy;
     this.name = name;
@@ -104,8 +106,10 @@ public class SessionPolicyRule {
     this.conditionType = conditionType;
     this.conditionValue = conditionValue;
     this.effect = effect == null ? PolicyEffect.ALLOW : effect;
-    this.sessionMaxLifetimeMinutes = sessionMaxLifetimeMinutes;
-    this.sessionIdleTimeoutMinutes = sessionIdleTimeoutMinutes;
+    this.sessionMaxLifetimeMinutes = normalizeMinutes(sessionMaxLifetimeMinutes);
+    this.sessionIdleTimeoutMinutes = normalizeMinutes(sessionIdleTimeoutMinutes);
+    this.sessionMaxSessions = sessionMaxSessions == null || sessionMaxSessions < 0
+        ? 0 : sessionMaxSessions;
     this.persistentCookie = persistentCookie;
     this.mfaRequired = mfaRequired == null ? "NOT_REQUIRED" : mfaRequired;
     this.mfaFrequency = mfaFrequency;
@@ -120,7 +124,13 @@ public class SessionPolicyRule {
       PolicyStatus status, PolicyConditionType conditionType, String conditionValue,
       PolicyEffect effect, Instant timestamp, Long actor) {
     return new SessionPolicyRule(policy, name, orderValue, status, conditionType, conditionValue,
-        effect, null, null, false, "NOT_REQUIRED", null, null, timestamp, actor);
+        effect, null, null, null, false, "NOT_REQUIRED", null, null, timestamp, actor);
+  }
+
+  public void applySessionLimits(Integer maxSessions, Integer idleMinutes, Integer lifetimeMinutes) {
+    this.sessionMaxSessions = maxSessions == null || maxSessions < 0 ? 0 : maxSessions;
+    this.sessionIdleTimeoutMinutes = normalizeMinutes(idleMinutes);
+    this.sessionMaxLifetimeMinutes = normalizeMinutes(lifetimeMinutes);
   }
 
   void attachTo(SessionPolicy policy) {
@@ -137,20 +147,22 @@ public class SessionPolicyRule {
     this.updatedBy = actor;
   }
 
-  public void replaceExclusions(List<SessionRuleExclusion> newExclusions) {
-    exclusions.forEach(SessionRuleExclusion::detach);
-    exclusions.clear();
+  public void replaceExclusions(List<SessionPolicyScope> newExclusions) {
+    scopes.stream()
+        .filter(SessionPolicyScope::isRuleScope)
+        .forEach(SessionPolicyScope::detach);
+    scopes.removeIf(SessionPolicyScope::isRuleScope);
     if (newExclusions != null) {
       newExclusions.forEach(this::addExclusion);
     }
   }
 
-  public void addExclusion(SessionRuleExclusion exclusion) {
+  public void addExclusion(SessionPolicyScope exclusion) {
     if (exclusion == null) {
       return;
     }
-    exclusion.attachTo(this);
-    exclusions.add(exclusion);
+    exclusion.attachToRule(this);
+    scopes.add(exclusion);
   }
 
   public boolean isActive() {
@@ -193,6 +205,10 @@ public class SessionPolicyRule {
     return sessionIdleTimeoutMinutes;
   }
 
+  public int sessionMaxSessions() {
+    return Math.max(0, sessionMaxSessions);
+  }
+
   public boolean persistentCookie() {
     return persistentCookie;
   }
@@ -217,14 +233,28 @@ public class SessionPolicyRule {
     return updatedAt;
   }
 
-  public List<SessionRuleExclusion> exclusions() {
-    return Collections.unmodifiableList(new ArrayList<>(exclusions));
+  public List<SessionPolicyScope> exclusions() {
+    return scopes.stream()
+        .filter(SessionPolicyScope::isRuleScope)
+        .toList();
   }
 
   public boolean isExcludedFor(String userId) {
     if (userId == null || userId.isBlank()) {
       return false;
     }
-    return exclusions.stream().anyMatch(exclusion -> exclusion.matchesUser(userId));
+    return scopes.stream()
+        .filter(SessionPolicyScope::isRuleScope)
+        .anyMatch(scope -> scope.matchesUser(userId));
+  }
+
+  private Integer normalizeMinutes(Integer candidate) {
+    if (candidate == null) {
+      return null;
+    }
+    if (candidate <= 0) {
+      return null;
+    }
+    return candidate;
   }
 }

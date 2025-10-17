@@ -5,13 +5,29 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import multitenant.security.policy.domain.PolicyEvaluationContext;
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import multitenant.security.policy.application.PolicyEvaluationResult;
 import multitenant.security.policy.application.SessionPolicyService;
+import multitenant.security.policy.domain.PolicyEvaluationContext;
+import multitenant.security.policy.domain.SessionLimitSettings;
 import multitenant.security.securitylevel.SecurityLevel;
 import multitenant.security.securitylevel.service.SecurityLevelService;
-import multitenant.security.sessionlimit.service.SessionLimitSettings;
-import multitenant.security.sessionlimit.service.TenantSessionLimitService;
+import multitenant.security.session.SessionLimitSupport;
+import multitenant.security.session.SessionPrincipalRegistry;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.session.FindByIndexNameSessionRepository;
@@ -20,14 +36,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import java.io.IOException;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZonedDateTime;
-import java.util.*;
-import java.util.stream.Collectors;
-
 @Component
+@RequiredArgsConstructor
 public class SessionPolicyFilter extends OncePerRequestFilter {
 
   public static final String SESSION_POLICY_ID_ATTR = "sessionPolicy:lastAppliedId";
@@ -37,22 +47,10 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
 
   private final SessionPolicyService sessionPolicyService;
   private final SecurityLevelService securityLevelService;
-  private final TenantSessionLimitService tenantSessionLimitService;
+  private final SessionPrincipalRegistry sessionPrincipalRegistry;
   private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
   private final Clock clock;
   private static final String LAST_ROTATION_ATTR = "session:rotation:lastAt";
-
-  public SessionPolicyFilter(SessionPolicyService sessionPolicyService,
-      SecurityLevelService securityLevelService,
-      TenantSessionLimitService tenantSessionLimitService,
-      FindByIndexNameSessionRepository<? extends Session> sessionRepository,
-      Clock clock) {
-    this.sessionPolicyService = sessionPolicyService;
-    this.securityLevelService = securityLevelService;
-    this.tenantSessionLimitService = tenantSessionLimitService;
-    this.sessionRepository = sessionRepository;
-    this.clock = clock;
-  }
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -64,7 +62,7 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
       session.setAttribute(SESSION_POLICY_ID_ATTR, result.policyId());
       session.setAttribute(SESSION_POLICY_EFFECT_ATTR, result.effect());
       applySecurityLevel(session, context);
-      applySessionLimits(session, context);
+      applySessionLimits(session, context, result);
       if (!result.allowed()) {
         throw new AccessDeniedException("Access blocked by session policy");
       }
@@ -130,12 +128,24 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
     };
   }
 
-  private void applySessionLimits(HttpSession session, PolicyEvaluationContext context) {
+  private void applySessionLimits(HttpSession session, PolicyEvaluationContext context,
+      PolicyEvaluationResult result) {
     if (context.tenantId() == null || context.tenantId().isBlank()) {
       return;
     }
     String tenantId = context.tenantId().trim();
-    SessionLimitSettings settings = tenantSessionLimitService.resolveForTenant(tenantId);
+    String userId = context.userId();
+    if (!StringUtils.hasText(userId)) {
+      return;
+    }
+    String userKey = (tenantId + ":" + userId.trim()).toLowerCase(Locale.ROOT);
+    sessionPrincipalRegistry.register(tenantId, userKey);
+    session.setAttribute(SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE, userKey);
+
+    SessionLimitSettings settings = result.sessionLimits();
+    if (settings == null) {
+      settings = new SessionLimitSettings(0, Duration.ZERO, Duration.ZERO);
+    }
 
     if (settings.maxIdle().isZero()) {
       session.setMaxInactiveInterval(-1);
@@ -156,13 +166,6 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
     if (!settings.hasMaxSessionsLimit()) {
       return;
     }
-
-    String userId = context.userId();
-    if (!StringUtils.hasText(userId)) {
-      return;
-    }
-    String userKey = (tenantId + ":" + userId.trim()).toLowerCase(Locale.ROOT);
-    session.setAttribute(TenantSessionLimitService.SESSION_INDEX_KEY_ATTRIBUTE, userKey);
     // Avoid querying repository immediately after session creation or ID rotation
     if (session.isNew()) {
       return;
@@ -173,7 +176,7 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
     }
 
     Map<String, ? extends Session> indexedSessions = sessionRepository
-        .findByIndexNameAndIndexValue(TenantSessionLimitService.SESSION_INDEX_KEY_ATTRIBUTE,
+        .findByIndexNameAndIndexValue(SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE,
             userKey);
 
     if (indexedSessions == null) {
