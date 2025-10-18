@@ -1,0 +1,46 @@
+-- Phase 2: 성능 최적화 인덱스
+-- 작성일: 2025-10-17
+-- 목적: 쿼리 성능 향상을 위한 복합 인덱스 및 커버링 인덱스 추가
+
+-- 1. session_policies 테이블: 활성 정책 조회 최적화
+-- findAllActive() 쿼리에서 status와 order로 자주 필터링/정렬됨
+CREATE INDEX IF NOT EXISTS idx_session_policies_status_order
+    ON session_policies (status, session_policy_order, id);
+
+-- 2. session_policies 테이블: 기본 정책 조회 최적화
+CREATE INDEX IF NOT EXISTS idx_session_policies_default
+    ON session_policies (is_default, status);
+
+-- 3. session_policy_scopes 테이블: 테넌트별 정책 조회 최적화
+-- findActiveForTenant() 쿼리 최적화
+CREATE INDEX IF NOT EXISTS idx_policy_scopes_tenant_lookup
+    ON session_policy_scopes (scope_type, scope_value, scope_role, policy_id, owner_type);
+
+-- 4. session_policy_scopes 테이블: 사용자별 스코프 매칭 최적화
+CREATE INDEX IF NOT EXISTS idx_policy_scopes_user_lookup
+    ON session_policy_scopes (scope_type, scope_value, scope_role, owner_type);
+
+-- 5. session_policy_rules 테이블: 활성 룰 조회 최적화
+-- policy_id와 status, order로 필터링하는 쿼리 최적화
+CREATE INDEX IF NOT EXISTS idx_policy_rules_active_ordered
+    ON session_policy_rules (policy_id, status, policy_rule_order, id);
+
+-- 6. session_policy_rules 테이블: 조건 타입별 룰 조회
+CREATE INDEX IF NOT EXISTS idx_policy_rules_condition_type
+    ON session_policy_rules (condition_type, status, policy_id);
+
+-- 7. security_level_state 테이블: 만료된 상태 정리 최적화
+-- 정기 정리 작업에서 만료된 레코드를 빠르게 찾기 위함
+CREATE INDEX IF NOT EXISTS idx_security_level_expires
+    ON security_level_state (expires_at);
+
+-- 8. security_level_event 테이블: 사용자별 이벤트 조회 최적화
+CREATE INDEX IF NOT EXISTS idx_security_level_event_user_time
+    ON security_level_event (tenant_id, user_id, occurred_at DESC);
+
+-- 통계 정보 업데이트 (MySQL 8.0+)
+ANALYZE TABLE session_policies;
+ANALYZE TABLE session_policy_scopes;
+ANALYZE TABLE session_policy_rules;
+ANALYZE TABLE security_level_state;
+ANALYZE TABLE security_level_event;

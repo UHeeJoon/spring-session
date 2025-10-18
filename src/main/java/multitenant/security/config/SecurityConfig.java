@@ -44,6 +44,7 @@ public class SecurityConfig {
                                            SessionPolicyFilter sessionPolicyFilter,
                                            TrustedIpAddressResolver trustedIpAddressResolver,
                                            LoginAttemptService loginAttemptService,
+                                           multitenant.security.common.IpChangeValidator ipChangeValidator,
                                            ReauthenticationAccessDeniedHandler reauthAccessDeniedHandler) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
@@ -54,7 +55,7 @@ public class SecurityConfig {
                 )
                 .formLogin(form -> form
                         .loginPage("/login").permitAll()
-                        .successHandler(new TenantAuthenticationSuccessHandler(trustedIpAddressResolver, loginAttemptService))
+                        .successHandler(new TenantAuthenticationSuccessHandler(trustedIpAddressResolver, loginAttemptService, ipChangeValidator))
                         .failureHandler(new TenantAuthenticationFailureHandler(loginAttemptService, trustedIpAddressResolver))
                 )
                 .httpBasic(Customizer.withDefaults())

@@ -39,6 +39,7 @@ public class TenantAuthenticationSuccessHandler implements AuthenticationSuccess
 
   private final TrustedIpAddressResolver trustedIpAddressResolver;
   private final multitenant.security.common.LoginAttemptService loginAttemptService;
+  private final multitenant.security.common.IpChangeValidator ipChangeValidator;
 
   @Override
   public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
@@ -71,6 +72,9 @@ public class TenantAuthenticationSuccessHandler implements AuthenticationSuccess
       newSession.setAttribute("groupIds", new LinkedHashSet<>(details.getGroups()));
       newSession.setAttribute("countryCode", details.getCountryCode());
       newSession.setAttribute("clientIp", clientIp);
+
+      // IP 변경 감지를 위한 로그인 시점 기록
+      ipChangeValidator.markLoginTime(newSession);
 
       log.info("User authenticated: tenant={}, userId={}, ip={}",
           details.getTenantId(), details.getUsername(), clientIp);

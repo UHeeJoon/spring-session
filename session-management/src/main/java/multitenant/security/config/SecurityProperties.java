@@ -41,7 +41,10 @@ public record SecurityProperties(
     SessionConfig session,
 
     @NotNull
-    CsrfConfig csrf
+    CsrfConfig csrf,
+
+    @NotNull
+    IpChangeDetectionConfig ipChangeDetection
 ) {
 
     /**
@@ -92,4 +95,29 @@ public record SecurityProperties(
         @NotEmpty
         String parameterName
     ) {}
+
+    /**
+     * IP 변경 감지 설정.
+     *
+     * @param enabled IP 변경 감지 활성화 여부
+     * @param blockOnChange IP 변경 시 즉시 세션 무효화 여부
+     * @param requireReauthOnChange IP 변경 시 재인증 요구 여부 (blockOnChange가 false일 때만 유효)
+     * @param trustedCidrs 신뢰할 수 있는 IP 대역 (CIDR) - 이 범위 내에서 IP 변경은 허용
+     * @param gracePeriodAfterLogin 로그인 직후 IP 변경 유예 기간
+     */
+    public record IpChangeDetectionConfig(
+        boolean enabled,
+        boolean blockOnChange,
+        boolean requireReauthOnChange,
+        @NotNull
+        List<String> trustedCidrs,
+        @NotNull
+        Duration gracePeriodAfterLogin
+    ) {
+        public IpChangeDetectionConfig {
+            if (gracePeriodAfterLogin.isNegative()) {
+                throw new IllegalArgumentException("gracePeriodAfterLogin은 양수 또는 0이어야 합니다");
+            }
+        }
+    }
 }

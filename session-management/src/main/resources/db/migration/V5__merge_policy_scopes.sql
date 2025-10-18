@@ -1,5 +1,5 @@
 CREATE TABLE session_policy_scopes (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     owner_type VARCHAR(16) NOT NULL,
     policy_id BIGINT NULL,
     rule_id BIGINT NULL,

@@ -1,6 +1,6 @@
 -- Session policy core tables
 CREATE TABLE IF NOT EXISTS session_policies (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
     description TEXT,
     session_policy_order INTEGER NOT NULL DEFAULT 1,
@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS session_policies (
 );
 
 CREATE TABLE IF NOT EXISTS session_policy_assignments (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     policy_id BIGINT NOT NULL,
     scope_type VARCHAR(16) NOT NULL,
     scope_value VARCHAR(128) NOT NULL,
@@ -32,7 +32,7 @@ CREATE INDEX  idx_session_policy_assign_policy
     ON session_policy_assignments (policy_id);
 
 CREATE TABLE IF NOT EXISTS session_policy_rules (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     policy_id BIGINT NOT NULL,
     name VARCHAR(200) NOT NULL,
     policy_rule_order INTEGER NOT NULL DEFAULT 1,
@@ -59,7 +59,7 @@ CREATE INDEX  idx_session_policy_rules_status
     ON session_policy_rules (status);
 
 CREATE TABLE IF NOT EXISTS session_rule_exclusions (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     rule_id BIGINT NOT NULL,
     subject_type VARCHAR(16) NOT NULL DEFAULT 'USER',
     subject_value VARCHAR(128) NOT NULL,

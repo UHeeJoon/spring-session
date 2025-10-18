@@ -40,11 +40,12 @@ public class CacheConfig {
                         .recordStats()
                         .build());
 
-        // 보안 레벨 캐시: 30초 TTL (자주 조회되지만 변경 가능성 있음)
+        // 보안 레벨 캐시: 10초 TTL (빠른 보안 대응을 위해 단축)
+        // Phase 3 개선: 30초 → 10초로 단축하여 보안 이벤트 발생 시 빠른 반영
         Cache securityLevelsCache = new CaffeineCache("security-levels",
                 Caffeine.newBuilder()
                         .maximumSize(10000)
-                        .expireAfterWrite(Duration.ofSeconds(30))
+                        .expireAfterWrite(Duration.ofSeconds(10))
                         .recordStats()
                         .build());
 

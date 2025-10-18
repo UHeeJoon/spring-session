@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS security_level_state (
 );
 
 CREATE TABLE IF NOT EXISTS security_level_event (
-    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id            BIGSERIAL PRIMARY KEY,
     tenant_id     VARCHAR(64)  NOT NULL,
     user_id       VARCHAR(64)  NOT NULL,
     action_type   VARCHAR(64)  NOT NULL,

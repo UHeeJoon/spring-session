@@ -29,7 +29,9 @@ import multitenant.security.policy.domain.SessionLimitSettings;
 import multitenant.security.securitylevel.SecurityLevel;
 import multitenant.security.securitylevel.service.SecurityLevelService;
 import multitenant.security.session.AtomicSessionLimiter;
+import multitenant.security.session.JdbcSessionLimiter;
 import multitenant.security.session.PrincipalRegistry;
+import multitenant.security.session.ResilientSessionRepository;  // For instanceof check
 import multitenant.security.session.SessionLimitSupport;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.access.AccessDeniedException;
@@ -56,8 +58,21 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
   private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
   private final TrustedIpAddressResolver trustedIpAddressResolver;
   private final AtomicSessionLimiter atomicSessionLimiter;
+  private final JdbcSessionLimiter jdbcSessionLimiter; // Phase 3: JDBC fallback limiter
+  private final multitenant.security.common.IpChangeValidator ipChangeValidator;
   private final Clock clock;
   private static final String LAST_ROTATION_ATTR = "session:rotation:lastAt";
+
+  /**
+   * Phase 3: Circuit Breaker 상태 확인을 위한 ResilientSessionRepository 참조
+   * sessionRepository를 ResilientSessionRepository로 캐스팅하여 사용
+   */
+  private ResilientSessionRepository getResilientSessionRepository() {
+    if (sessionRepository instanceof ResilientSessionRepository resilient) {
+      return resilient;
+    }
+    throw new IllegalStateException("sessionRepository is not a ResilientSessionRepository");
+  }
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -170,7 +185,7 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
    * <ul>
    *   <li>SUSPICIOUS_IP 보안 이벤트 기록</li>
    *   <li>경고 로그 출력</li>
-   *   <li>향후 정책에 따라 세션 무효화 또는 재인증 요구 가능</li>
+   *   <li>설정에 따라 세션 무효화 또는 재인증 요구</li>
    * </ul>
    *
    * @param session 현재 세션
@@ -178,34 +193,50 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
    * @param userId 사용자 ID
    * @param sessionIp 세션에 저장된 IP
    * @param currentIp 현재 요청의 IP
+   * @throws AccessDeniedException IP 변경이 차단된 경우
    */
   private void detectIpChange(HttpSession session, String tenantId, String userId,
       String sessionIp, String currentIp) {
-    // 세션에 IP가 없거나 동일하면 정상
-    if (sessionIp == null || sessionIp.equals(currentIp)) {
+    if (tenantId == null || tenantId.isBlank() || userId == null || userId.isBlank()) {
       return;
     }
 
-    // IP 변경 감지
-    if (tenantId != null && !tenantId.isBlank() && userId != null && !userId.isBlank()) {
-      log.warn("IP address change detected: tenant={}, userId={}, sessionIp={}, currentIp={}",
-          tenantId, userId, sessionIp, currentIp);
+    // IP 변경 검증 (IpChangeValidator가 설정에 따라 처리)
+    boolean ipChanged = ipChangeValidator.validateIpChange(
+        session, sessionIp, currentIp, tenantId, userId);
 
-      // 보안 이벤트 기록
+    // IP가 변경되었고 보안 이벤트 기록이 필요한 경우
+    if (ipChanged) {
       try {
-        securityLevelService.registerAction(
+        // Phase 3 개선: 중요 이벤트는 registerCriticalEvent 사용 (즉시 캐시 무효화)
+        SecurityLevel updatedLevel = securityLevelService.registerCriticalEvent(
             tenantId,
             userId,
             "SUSPICIOUS_IP",
             "IP changed from " + sessionIp + " to " + currentIp
         );
-      } catch (Exception e) {
-        log.error("Failed to record SUSPICIOUS_IP event", e);
-      }
 
-      // 향후 정책에 따라 추가 조치 가능
-      // 예: 세션 무효화, 재인증 요구, 알림 발송 등
+        log.warn("Security level updated due to IP change: tenant={}, userId={}, level={}",
+            tenantId, userId, updatedLevel);
+
+        // 재인증 요구 (설정에 따라)
+        if (securityProperties().ipChangeDetection().requireReauthOnChange()) {
+          session.setAttribute("REAUTH_REQUIRED", true);
+          session.setAttribute("REAUTH_REASON", "IP address changed");
+
+          // 보안 레벨이 HIGH인 경우 즉시 재인증 메서드 설정
+          if (updatedLevel == SecurityLevel.HIGH) {
+            session.setAttribute("REAUTH_METHODS", List.of("email", "webauthn", "totp"));
+          }
+        }
+      } catch (Exception e) {
+        log.error("Failed to handle IP change event", e);
+      }
     }
+  }
+
+  private multitenant.security.config.SecurityProperties securityProperties() {
+    return ipChangeValidator.securityProperties;
   }
 
   /**
@@ -318,7 +349,7 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
       }
     }
 
-    // 3. 동시 세션 수 제한 (AtomicSessionLimiter 사용)
+    // 3. 동시 세션 수 제한 (Phase 3: Redis 또는 JDBC limiter 사용)
     if (!settings.hasMaxSessionsLimit()) {
       return;
     }
@@ -332,13 +363,35 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
       return;
     }
 
-    // Redis Lua 스크립트를 사용한 원자적 세션 제한
-    String indexKey = "spring:session:index:" + SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE + ":" + userKey;
-    AtomicSessionLimiter.SessionLimitResult limitResult = atomicSessionLimiter.enforceLimit(
-        indexKey,
-        session.getId(),
-        settings.maxSessions()
-    );
+    // Phase 3 개선: Circuit Breaker 상태에 따라 Redis 또는 JDBC limiter 사용
+    io.github.resilience4j.circuitbreaker.CircuitBreaker.State cbState =
+        getResilientSessionRepository().getCircuitBreakerState();
+
+    AtomicSessionLimiter.SessionLimitResult limitResult;
+
+    if (cbState == io.github.resilience4j.circuitbreaker.CircuitBreaker.State.OPEN
+        || cbState == io.github.resilience4j.circuitbreaker.CircuitBreaker.State.FORCED_OPEN) {
+
+      // Circuit Breaker OPEN: JDBC limiter 사용
+      log.debug("Using JDBC session limiter (Circuit Breaker: {})", cbState);
+      limitResult = jdbcSessionLimiter.enforceLimit(
+          userKey,
+          session.getId(),
+          settings.maxSessions()
+      );
+
+    } else {
+
+      // Circuit Breaker CLOSED/HALF_OPEN: Redis Lua 스크립트 사용
+      log.trace("Using Redis session limiter (Circuit Breaker: {})", cbState);
+      String indexKey = "spring:session:index:"
+          + SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE + ":" + userKey;
+      limitResult = atomicSessionLimiter.enforceLimit(
+          indexKey,
+          session.getId(),
+          settings.maxSessions()
+      );
+    }
 
     if (!limitResult.isAllowed()) {
       session.invalidate();
@@ -346,8 +399,11 @@ public class SessionPolicyFilter extends OncePerRequestFilter {
     }
 
     if (limitResult.getRemovedCount() > 0) {
-      log.info("Removed {} old sessions for user: tenant={}, userId={}",
-          limitResult.getRemovedCount(), tenantId, userId);
+      log.info("Removed {} old sessions for user: tenant={}, userId={}, limiter={}",
+          limitResult.getRemovedCount(), tenantId, userId,
+          (cbState == io.github.resilience4j.circuitbreaker.CircuitBreaker.State.OPEN
+              || cbState == io.github.resilience4j.circuitbreaker.CircuitBreaker.State.FORCED_OPEN)
+              ? "JDBC" : "Redis");
     }
   }
 
