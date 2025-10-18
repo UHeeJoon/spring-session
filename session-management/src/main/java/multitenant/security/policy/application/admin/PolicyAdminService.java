@@ -21,6 +21,7 @@ import multitenant.security.policy.application.PolicyEvaluationResult;
 import multitenant.security.policy.application.SessionPolicyService;
 import multitenant.security.policy.application.admin.PolicySummary.PolicySummaryRule;
 import multitenant.security.policy.domain.*;
+import multitenant.security.policy.infrastructure.cache.PolicyCacheEvictionPublisher;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyJpaRepository;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyRepository;
 import multitenant.security.policy.infrastructure.jdbc.SessionPolicyScopeBulkRepository;
@@ -40,6 +41,7 @@ public class PolicyAdminService {
   private final SessionPolicyJpaRepository commandRepository;
   private final SessionPolicyService sessionPolicyService;
   private final SessionPolicyScopeBulkRepository scopeBulkRepository;
+  private final PolicyCacheEvictionPublisher cacheEvictionPublisher;
   private final ObjectMapper objectMapper;
   private final Clock clock;
 
@@ -47,12 +49,14 @@ public class PolicyAdminService {
       SessionPolicyJpaRepository commandRepository,
       SessionPolicyService sessionPolicyService,
       SessionPolicyScopeBulkRepository scopeBulkRepository,
+      PolicyCacheEvictionPublisher cacheEvictionPublisher,
       ObjectMapper objectMapper,
       Clock clock) {
     this.queryRepository = queryRepository;
     this.commandRepository = commandRepository;
     this.sessionPolicyService = sessionPolicyService;
     this.scopeBulkRepository = scopeBulkRepository;
+    this.cacheEvictionPublisher = cacheEvictionPublisher;
     this.objectMapper = objectMapper;
     this.clock = clock;
   }
@@ -76,6 +80,7 @@ public class PolicyAdminService {
 
     SessionPolicy saved = commandRepository.save(policyEntity);
     scopeBulkRepository.replacePolicyScopes(saved.id(), now, scopeCommands);
+    cacheEvictionPublisher.publishEvictionAll();
     return getPolicy(saved.id());
   }
 
@@ -106,6 +111,7 @@ public class PolicyAdminService {
 
     SessionPolicy saved = commandRepository.save(entity);
     scopeBulkRepository.replacePolicyScopes(saved.id(), now, scopeCommands);
+    cacheEvictionPublisher.publishEvictionAll();
     return getPolicy(saved.id());
   }
 
@@ -136,6 +142,7 @@ public class PolicyAdminService {
         0L
     );
     SessionPolicy saved = commandRepository.save(entity);
+    cacheEvictionPublisher.publishEviction(saved.id());
     return getPolicy(saved.id());
   }
 
@@ -143,12 +150,14 @@ public class PolicyAdminService {
     SessionPolicy entity = commandRepository.findById(policyId)
         .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 정책입니다."));
     entity.toggleStatus(clock.instant(), 0L);
+    cacheEvictionPublisher.publishEviction(policyId);
   }
 
   public void deletePolicy(Long policyId) {
     SessionPolicy entity = commandRepository.findById(policyId)
         .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 정책입니다."));
     commandRepository.delete(entity);
+    cacheEvictionPublisher.publishEvictionAll();
   }
 
   public SessionPolicy toggleRule(Long policyId, Long ruleId) {
@@ -160,6 +169,7 @@ public class PolicyAdminService {
         .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 규칙입니다."));
     rule.toggleStatus(clock.instant(), 0L);
     SessionPolicy saved = commandRepository.save(entity);
+    cacheEvictionPublisher.publishEviction(policyId);
     return getPolicy(saved.id());
   }
 
@@ -171,6 +181,44 @@ public class PolicyAdminService {
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 규칙입니다."));
     return mapRuleToForm(policy, rule);
+  }
+
+  public SessionPolicy addRule(Long policyId, PolicyRuleForm form) {
+    SessionPolicy policy = commandRepository.findById(policyId)
+        .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 정책입니다."));
+
+    Instant now = clock.instant();
+    PolicyConditionType type = form.getConditionType();
+    if (type == null) {
+      throw new IllegalArgumentException("조건 유형을 선택하세요.");
+    }
+    PolicyEffect effect = form.getEffect() == null ? PolicyEffect.ALLOW : form.getEffect();
+    PolicyStatus status = form.getStatus() == null ? PolicyStatus.ACTIVE : form.getStatus();
+    String conditionJson = buildConditionValue(type, form.getTimeStart(), form.getTimeEnd(),
+        form.getTimeZoneId(), form.getIpCidrs(), form.getCountries());
+
+    String ruleName = StringUtils.hasText(form.getName()) ? form.getName().trim()
+        : policy.name() + " rule " + (policy.rules().size() + 1);
+
+    // 새 규칙 생성
+    SessionPolicyRule newRule = SessionPolicyRule.create(null,
+        ruleName,
+        policy.rules().size() + 1,  // 마지막 순서로 추가
+        status,
+        type,
+        conditionJson,
+        effect,
+        now,
+        0L);
+
+    newRule.applySessionLimits(normalizeSessions(form.getMaxSessions()),
+        normalizeMinutes(form.getMaxIdleMinutes()),
+        normalizeMinutes(form.getMaxDurationMinutes()));
+
+    policy.addRule(newRule);
+    SessionPolicy saved = commandRepository.save(policy);
+    cacheEvictionPublisher.publishEviction(policyId);
+    return getPolicy(saved.id());
   }
 
   public SessionPolicy updateRule(Long policyId, Long ruleId, PolicyRuleForm form) {
@@ -198,6 +246,7 @@ public class PolicyAdminService {
         normalizeMinutes(form.getMaxDurationMinutes()));
 
     SessionPolicy saved = commandRepository.save(policy);
+    cacheEvictionPublisher.publishEviction(policyId);
     return getPolicy(saved.id());
   }
 

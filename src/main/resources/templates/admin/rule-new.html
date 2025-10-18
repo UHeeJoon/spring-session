@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <title>규칙 추가</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 32px; color: #222; }
+    h1 { margin-bottom: 16px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; max-width: 640px; }
+    label { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+    input[type="text"], input[type="time"], input[type="number"], select, textarea { padding:6px 8px; border:1px solid #bbb; border-radius:4px; }
+    textarea { resize: vertical; min-height: 80px; }
+    .form-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px; }
+    button { padding:8px 16px; border:none; border-radius:4px; background:#2f6fed; color:#fff; cursor:pointer; }
+    button:hover { opacity:0.9; }
+    a.secondary { display:inline-flex; align-items:center; padding:8px 16px; border:1px solid #555; border-radius:4px; background:#555; color:#fff; text-decoration:none; margin-left:8px; }
+    a.secondary:hover { opacity:0.9; }
+    .small { font-size:0.8rem; color:#666; }
+  </style>
+  <script>
+    function toggleRuleFields() {
+      const typeSelect = document.getElementById('ruleConditionType');
+      if (!typeSelect) return;
+      const selected = typeSelect.value;
+      const timeFields = document.getElementById('ruleTimeFields');
+      const ipFields = document.getElementById('ruleIpFields');
+      const locationFields = document.getElementById('ruleLocationFields');
+      timeFields.style.display = selected === 'TIME_WINDOW' ? 'grid' : 'none';
+      ipFields.style.display = selected === 'IP_RANGE' ? 'block' : 'none';
+      locationFields.style.display = selected === 'LOCATION' ? 'block' : 'none';
+    }
+    document.addEventListener('DOMContentLoaded', toggleRuleFields);
+  </script>
+</head>
+<body>
+<h1 th:text="|규칙 추가 - 정책: ${policy.name()}|">규칙 추가</h1>
+<div class="card">
+  <form th:action="@{/admin/policies/{policyId}/rules(policyId=${ruleForm.policyId})}"
+        th:object="${ruleForm}" method="post">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+    <input type="hidden" th:field="*{policyId}" />
+
+    <label>규칙 이름
+      <input type="text" th:field="*{name}" placeholder="자동 생성" />
+      <span class="small">미입력 시 자동으로 "정책명 rule N" 형태로 생성됩니다.</span>
+    </label>
+
+    <div class="form-grid">
+      <label>규칙 상태
+        <select th:field="*{status}">
+          <option value="ACTIVE" selected>ACTIVE</option>
+          <option th:each="status : ${statuses}" th:value="${status}" th:text="${status}"></option>
+        </select>
+      </label>
+      <label>조건 유형
+        <select id="ruleConditionType" th:field="*{conditionType}" onchange="toggleRuleFields()" required>
+          <option value="">유형 선택</option>
+          <option th:each="type : ${conditionTypes}" th:value="${type}" th:text="${type}"></option>
+        </select>
+      </label>
+      <label>효과 (ALLOW/DENY)
+        <select th:field="*{effect}" required>
+          <option value="">선택</option>
+          <option th:each="effect : ${effects}" th:value="${effect}" th:text="${effect}"></option>
+        </select>
+      </label>
+    </div>
+
+    <div id="ruleTimeFields" class="form-grid" style="display:none; margin-top:12px;">
+      <label>시작 시간
+        <input type="time" th:field="*{timeStart}" />
+      </label>
+      <label>종료 시간
+        <input type="time" th:field="*{timeEnd}" />
+      </label>
+      <label>타임존
+        <input type="text" th:field="*{timeZoneId}" th:placeholder="${zoneId}" />
+        <span class="small">미입력 시 시스템 타임존(예: <span th:text="${zoneId}"></span>) 사용</span>
+      </label>
+    </div>
+
+    <div id="ruleIpFields" style="display:none; margin-top:12px;">
+      <label>허용/차단 IP 대역 (CIDR, 쉼표 또는 줄바꿈 구분)
+        <textarea th:field="*{ipCidrs}" placeholder="10.0.0.0/8,192.168.0.0/16"></textarea>
+      </label>
+    </div>
+
+    <div id="ruleLocationFields" style="display:none; margin-top:12px;">
+      <label>국가 코드 (ISO-3166, 쉼표 또는 줄바꿈 구분)
+        <textarea th:field="*{countries}" placeholder="KR,US"></textarea>
+      </label>
+    </div>
+
+    <div class="form-grid" style="margin-top:12px;">
+      <label>최대 동시 세션 수
+        <input type="number" th:field="*{maxSessions}" min="0" placeholder="0 (무제한)" />
+      </label>
+      <label>최대 유휴 시간 (분)
+        <input type="number" th:field="*{maxIdleMinutes}" min="0" placeholder="예: 30" />
+      </label>
+      <label>최대 세션 수명 (분)
+        <input type="number" th:field="*{maxDurationMinutes}" min="0" placeholder="예: 480" />
+      </label>
+    </div>
+
+    <div style="margin-top:16px;">
+      <button type="submit">규칙 추가</button>
+      <a class="secondary" th:href="@{/admin/policies}">취소</a>
+    </div>
+  </form>
+</div>
+</body>
+</html>

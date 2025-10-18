@@ -9,6 +9,7 @@ import multitenant.security.session.api.dto.SessionExpirationResponse;
 import multitenant.security.session.SessionInvalidationService;
 import multitenant.security.sessionmanagement.api.SessionManagementOpenApiConfiguration;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,15 +28,17 @@ public class SessionInvalidationApiController {
   private final SessionInvalidationService sessionInvalidationService;
 
   @PostMapping("/expire/tenant/{tenantId}")
+  @PreAuthorize("@tenantAccessChecker.canManageTenant(#tenantId)")
   @Operation(summary = "Expire tenant sessions", description = "Expires all sessions that belong to the given tenant.")
   public ResponseEntity<SessionExpirationResponse> expireTenant(@PathVariable String tenantId) {
     requireText(tenantId, "tenantId");
     Set<String> removed = sessionInvalidationService.expireTenantSessions(tenantId.trim());
-    String message = removed.isEmpty() ? "해당 테넌트의 활성 세션이 없습니다." : "테넌트 세션 만료가 완료되었습니다.";
+    String message = "요청이 처리되었습니다.";
     return ResponseEntity.ok(SessionExpirationResponse.of(removed, message));
   }
 
   @PostMapping("/expire/group/{tenantId}/{group}")
+  @PreAuthorize("@tenantAccessChecker.canManageGroup(#tenantId, #group)")
   @Operation(summary = "Expire tenant group sessions", description = "Expires sessions that belong to both the tenant and the specified group.")
   public ResponseEntity<SessionExpirationResponse> expireGroup(
       @PathVariable String tenantId,
@@ -44,11 +47,12 @@ public class SessionInvalidationApiController {
     requireText(group, "group");
     Set<String> removed = sessionInvalidationService.expireTenantGroupSessions(
         tenantId.trim(), group.trim());
-    String message = removed.isEmpty() ? "해당 조건과 일치하는 세션이 없습니다." : "그룹 세션 만료가 완료되었습니다.";
+    String message = "요청이 처리되었습니다.";
     return ResponseEntity.ok(SessionExpirationResponse.of(removed, message));
   }
 
   @PostMapping("/expire/user/{tenantId}/{userId}")
+  @PreAuthorize("@tenantAccessChecker.canManageUser(#tenantId, #userId)")
   @Operation(summary = "Expire user sessions", description = "Expires sessions that belong to the specified tenant and user.")
   public ResponseEntity<SessionExpirationResponse> expireUser(
       @PathVariable String tenantId,
@@ -57,7 +61,7 @@ public class SessionInvalidationApiController {
     requireText(userId, "userId");
     Set<String> removed = sessionInvalidationService.expireTenantUserSessions(
         tenantId.trim(), userId.trim());
-    String message = removed.isEmpty() ? "해당 사용자의 활성 세션이 없습니다." : "사용자 세션 만료가 완료되었습니다.";
+    String message = "요청이 처리되었습니다.";
     return ResponseEntity.ok(SessionExpirationResponse.of(removed, message));
   }
 

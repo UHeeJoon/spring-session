@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Set;
+import multitenant.security.policy.application.PolicyCacheService;
 import multitenant.security.policy.application.PolicyEvaluationResult;
 import multitenant.security.policy.application.SessionPolicyService;
 import multitenant.security.policy.domain.PolicyEvaluationContext;
@@ -37,7 +38,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class SessionPolicyServiceTests {
 
   @Mock
-  private SessionPolicyRepository sessionPolicyRepository;
+  private PolicyCacheService sessionPolicyRepository;
 
   private SessionPolicyService sessionPolicyService;
 
@@ -59,7 +60,7 @@ class SessionPolicyServiceTests {
   void denyWhenAnyConditionMatches() {
     SessionPolicy policy = tenantPolicy("tenant1",
         rule("deny-any", PolicyEffect.DENY, PolicyConditionType.ANY, "{}"));
-    given(sessionPolicyRepository.findAllActive()).willReturn(List.of(policy));
+    given(sessionPolicyRepository.getAllActivePolicies()).willReturn(List.of(policy));
 
     PolicyEvaluationContext context = new PolicyEvaluationContext(
         "tenant1",
@@ -80,7 +81,7 @@ class SessionPolicyServiceTests {
     SessionPolicy policy = tenantPolicy("tenant1",
         rule("allow-business", PolicyEffect.ALLOW, PolicyConditionType.TIME_WINDOW,
             json("start", "06:00", "end", "20:00", "zone", "Asia/Seoul")));
-    given(sessionPolicyRepository.findAllActive()).willReturn(List.of(policy));
+    given(sessionPolicyRepository.getAllActivePolicies()).willReturn(List.of(policy));
 
     PolicyEvaluationContext context = new PolicyEvaluationContext(
         "tenant1",
@@ -106,7 +107,7 @@ class SessionPolicyServiceTests {
         rule("deny-location", PolicyEffect.DENY, PolicyConditionType.LOCATION,
             json("countries", List.of("CN", "RU"))));
 
-    given(sessionPolicyRepository.findAllActive()).willReturn(List.of(denyPolicy, allowPolicy));
+    given(sessionPolicyRepository.getAllActivePolicies()).willReturn(List.of(denyPolicy, allowPolicy));
 
     PolicyEvaluationContext context = new PolicyEvaluationContext(
         "tenant1",
@@ -145,7 +146,7 @@ class SessionPolicyServiceTests {
     policy.replaceAssignments(List.of(includeTenant, excludeUser));
     policy.replaceRules(List.of(denyRule));
 
-    given(sessionPolicyRepository.findAllActive()).willReturn(List.of(policy));
+    given(sessionPolicyRepository.getAllActivePolicies()).willReturn(List.of(policy));
 
     PolicyEvaluationContext context = new PolicyEvaluationContext(
         "tenant1", "alice", Set.of(), "127.0.0.1", "KR", ZonedDateTime.now());
@@ -176,7 +177,7 @@ class SessionPolicyServiceTests {
         json("start", "00:00", "end", "23:59", "zone", "Asia/Seoul"));
     policy.replaceRules(List.of(denyRule));
 
-    given(sessionPolicyRepository.findAllActive()).willReturn(List.of(policy));
+    given(sessionPolicyRepository.getAllActivePolicies()).willReturn(List.of(policy));
 
     PolicyEvaluationContext matchingContext = new PolicyEvaluationContext(
         "tenant1",

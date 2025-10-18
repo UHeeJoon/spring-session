@@ -14,6 +14,8 @@ import multitenant.security.securitylevel.domain.UserSecurityState;
 import multitenant.security.securitylevel.domain.UserSecurityStateId;
 import multitenant.security.securitylevel.persistence.SecurityLevelEventRepository;
 import multitenant.security.securitylevel.persistence.SecurityLevelStateRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -65,6 +67,7 @@ public class SecurityLevelService {
     return refreshed;
   }
 
+  @CacheEvict(value = "security-levels", key = "#tenantId + ':' + #userId")
   public SecurityLevelState registerAction(String tenantId, String userId, String actionType,
       String detail) {
     if (!StringUtils.hasText(tenantId) || !StringUtils.hasText(userId)) {
@@ -114,6 +117,17 @@ public class SecurityLevelService {
         .toList();
   }
 
+  /**
+   * 사용자의 보안 레벨을 조회합니다.
+   *
+   * <p>매 요청마다 호출되므로 30초간 캐싱합니다.
+   * registerAction() 호출 시 해당 사용자의 캐시가 무효화됩니다.</p>
+   *
+   * @param tenantId 테넌트 ID
+   * @param userId 사용자 ID
+   * @return 보안 레벨
+   */
+  @Cacheable(value = "security-levels", key = "#tenantId + ':' + #userId")
   public SecurityLevel resolveSecurityLevel(String tenantId, String userId) {
     return currentLevel(tenantId, userId).level();
   }

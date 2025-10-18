@@ -107,6 +107,35 @@ public class PolicyAdminController {
     return "admin/rule-edit";
   }
 
+  @GetMapping("/{policyId}/rules/new")
+  public String newRule(@PathVariable Long policyId, Model model) {
+    SessionPolicy policy = policyAdminService.getPolicy(policyId);
+    PolicyRuleForm form = new PolicyRuleForm();
+    form.setPolicyId(policyId);
+    model.addAttribute("policy", policy);
+    model.addAttribute("ruleForm", form);
+    model.addAttribute("conditionTypes", PolicyConditionType.values());
+    model.addAttribute("effects", PolicyEffect.values());
+    model.addAttribute("statuses", PolicyStatus.values());
+    model.addAttribute("zoneId", ZoneId.systemDefault().getId());
+    return "admin/rule-new";
+  }
+
+  @PostMapping("/{policyId}/rules")
+  public String addRule(@PathVariable Long policyId,
+      @ModelAttribute PolicyRuleForm ruleForm,
+      RedirectAttributes redirectAttributes) {
+    try {
+      policyAdminService.addRule(policyId, ruleForm);
+      redirectAttributes.addFlashAttribute("successMessage", "규칙이 추가되었습니다.");
+      return "redirect:/admin/policies";
+    } catch (IllegalArgumentException ex) {
+      redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+      redirectAttributes.addFlashAttribute("ruleForm", ruleForm);
+      return "redirect:/admin/policies/" + policyId + "/rules/new";
+    }
+  }
+
   @PostMapping("/{policyId}/rules/{ruleId}/update")
   public String updateRule(@PathVariable Long policyId, @PathVariable Long ruleId,
       @ModelAttribute PolicyRuleForm ruleForm,

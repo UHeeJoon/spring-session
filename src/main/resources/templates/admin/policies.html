@@ -151,6 +151,8 @@
                class="secondary" style="padding:6px 12px; margin-left:6px; text-decoration:none;">규칙 수정</a>
           </li>
         </ul>
+        <a th:href="@{/admin/policies/{policyId}/rules/new(policyId=${policy.id()})}"
+           class="secondary" style="display:inline-block; padding:6px 12px; margin-top:8px; text-decoration:none;">+ 규칙 추가</a>
       </td>
       <td>
         <a th:href="@{/admin/policies/{id}/metadata/edit(id=${policy.id()})}" class="secondary" style="display:inline-block;padding:8px 16px;margin-right:6px;">정책 정보 수정</a>

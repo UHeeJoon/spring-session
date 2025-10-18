@@ -1,0 +1,149 @@
+# 프로덕션 환경 설정
+# 민감 정보는 환경변수로 주입: ${VARIABLE_NAME}
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  servlet:
+    session:
+      cookie:
+        name: ${SESSION_COOKIE_NAME:SESSION}
+        secure: true  # HTTPS 필수
+        http-only: true
+        same-site: strict
+        max-age: 30m
+
+spring:
+  application:
+    name: session-security
+
+  # 데이터소스 (환경변수 주입)
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT:30000}
+      idle-timeout: ${DB_IDLE_TIMEOUT:600000}
+      max-lifetime: ${DB_MAX_LIFETIME:1800000}
+      pool-name: SessionSecurityHikariPool
+
+  # JPA 설정
+  jpa:
+    database-platform: org.hibernate.dialect.MySQLDialect
+    hibernate:
+      ddl-auto: validate  # 프로덕션에서는 Flyway만 사용
+    properties:
+      hibernate:
+        format_sql: false
+        show_sql: false
+        jdbc:
+          batch_size: 20
+          fetch_size: 100
+        order_inserts: true
+        order_updates: true
+        query:
+          in_clause_parameter_padding: true
+    open-in-view: false
+
+  # Flyway 마이그레이션
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    locations: classpath:db/migration
+    fail-on-missing-locations: true
+
+  # Redis 세션 저장소
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: ${REDIS_POOL_MAX_ACTIVE:20}
+          max-idle: ${REDIS_POOL_MAX_IDLE:10}
+          min-idle: ${REDIS_POOL_MIN_IDLE:5}
+        shutdown-timeout: 100ms
+
+  session:
+    store-type: redis
+    redis:
+      flush-mode: on-save
+      namespace: "spring:session:prod"
+    timeout: 30m
+
+  # 캐시 설정
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=1000,expireAfterWrite=10m
+
+# 보안 설정
+security:
+  trusted-proxies:
+    - ${TRUSTED_PROXY_CIDR_1}
+    - ${TRUSTED_PROXY_CIDR_2:10.0.0.0/8}
+
+  session:
+    max-inactive-interval: 30m
+    cookie-name: ${SESSION_COOKIE_NAME:SESSION}
+    secure: true
+    same-site: strict
+
+  csrf:
+    token-name: XSRF-TOKEN
+    header-name: X-XSRF-TOKEN
+    parameter-name: _csrf
+
+# 로깅 설정
+logging:
+  level:
+    root: INFO
+    multitenant.security: INFO
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN
+    com.zaxxer.hikari: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: ${LOG_FILE_PATH:/var/log/session-security/application.log}
+    max-size: 100MB
+    max-history: 30
+    total-size-cap: 3GB
+
+# Actuator 설정
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+    prometheus:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
+      environment: production
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+
+# Graceful shutdown
+spring.lifecycle.timeout-per-shutdown-phase: 30s

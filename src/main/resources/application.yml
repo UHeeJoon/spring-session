@@ -2,7 +2,7 @@ spring:
   application:
     name: security
   datasource:
-    url: jdbc:mysql://127.0.0.1:3307/session_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+    url: jdbc:mysql://127.0.0.1:3306/session_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
     driver-class-name: com.mysql.cj.jdbc.Driver
     username: root
     password: root
@@ -41,8 +41,26 @@ spring:
 
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        same-site: strict
+        secure: false  # Set to true in production with HTTPS
+        http-only: true
+
+logging:
+  level:
+    multitenant.security.policy.application.PolicyCacheService: DEBUG
+    multitenant.security.policy.application.SessionPolicyService: DEBUG
 
 security:
+  trusted-proxies:
+    # CIDR ranges for trusted proxy servers (load balancers, reverse proxies)
+    # Only these proxies can set X-Forwarded-For header
+    - 10.0.0.0/8          # Private network
+    - 172.16.0.0/12       # Private network
+    - 192.168.0.0/16      # Private network
+    - 127.0.0.1/32        # Localhost
   level:
     retention-events: 20
     retention-window: PT6H

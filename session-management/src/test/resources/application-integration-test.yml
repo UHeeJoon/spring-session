@@ -1,0 +1,61 @@
+# 통합 테스트용 설정
+# Testcontainers가 동적으로 포트를 할당하므로 일부 설정은 DynamicPropertySource에서 주입됨
+
+spring:
+  jpa:
+    database-platform: org.hibernate.dialect.MySQLDialect
+    hibernate:
+      ddl-auto: validate  # Flyway가 스키마 관리
+    properties:
+      hibernate:
+        format_sql: true
+        show_sql: false
+        jdbc:
+          batch_size: 20
+    defer-datasource-initialization: false
+
+  flyway:
+    enabled: true  # Testcontainers MySQL에서 실행
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+  session:
+    store-type: redis
+    redis:
+      flush-mode: immediate
+      namespace: "spring:session:integration-test"
+    timeout: 30m
+
+  data:
+    redis:
+      # host와 port는 Testcontainers가 동적 할당
+      timeout: 3000ms
+
+  security:
+    user:
+      name: test-user
+      password: test-password
+
+server:
+  servlet:
+    session:
+      cookie:
+        name: INTEGRATION-TEST-SESSION
+        secure: false  # 테스트 환경
+        http-only: true
+        same-site: strict
+
+# 보안 설정
+security:
+  trusted-proxies:
+    - 127.0.0.1/32
+    - 10.0.0.0/8
+
+# 로깅 설정
+logging:
+  level:
+    root: INFO
+    multitenant.security: DEBUG
+    org.springframework.security: INFO
+    org.testcontainers: INFO
+    com.github.dockerjava: WARN

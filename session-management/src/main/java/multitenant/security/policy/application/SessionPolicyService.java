@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import multitenant.security.policy.domain.PolicyConditionType;
 import multitenant.security.policy.domain.PolicyEvaluationContext;
 import multitenant.security.policy.domain.PolicyScopeType;
@@ -17,17 +18,26 @@ import multitenant.security.policy.domain.condition.PolicyConditionEvaluator;
 import multitenant.security.policy.infrastructure.jpa.SessionPolicyRepository;
 import org.springframework.stereotype.Service;
 
+/**
+ * 세션 정책 평가 서비스.
+ *
+ * <p>정책 조회는 {@link PolicyCacheService}를 통해 수행됩니다.
+ * self-invocation 문제를 방지하기 위해 캐싱 로직을 별도 서비스로 분리했습니다.</p>
+ *
+ * @see PolicyCacheService
+ */
+@Slf4j
 @Service
 public class SessionPolicyService {
 
-  private final SessionPolicyRepository sessionPolicyRepository;
+  private final PolicyCacheService policyCacheService;
   private final Map<PolicyConditionType, PolicyConditionEvaluator> evaluatorByType;
   private static final SessionLimitSettings DEFAULT_LIMIT =
       new SessionLimitSettings(0, Duration.ofMinutes(30), Duration.ZERO);
 
-  public SessionPolicyService(SessionPolicyRepository sessionPolicyRepository,
+  public SessionPolicyService(PolicyCacheService policyCacheService,
       List<PolicyConditionEvaluator> evaluators) {
-    this.sessionPolicyRepository = sessionPolicyRepository;
+    this.policyCacheService = policyCacheService;
     this.evaluatorByType = new EnumMap<>(PolicyConditionType.class);
     evaluators.forEach(evaluator -> evaluatorByType.putIfAbsent(evaluatorSupports(evaluator), evaluator));
   }
@@ -37,7 +47,8 @@ public class SessionPolicyService {
       return PolicyEvaluationResult.allowDefault(DEFAULT_LIMIT);
     }
 
-    List<SessionPolicy> policies = sessionPolicyRepository.findAllActive();
+    // PolicyCacheService를 통해 캐시된 정책 조회 (self-invocation 문제 해결)
+    List<SessionPolicy> policies = policyCacheService.getAllActivePolicies();
     for (SessionPolicy policy : policies) {
       if (!policy.isActive() || !appliesToContext(policy, context)) {
         continue;

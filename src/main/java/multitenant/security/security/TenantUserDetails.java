@@ -2,11 +2,12 @@ package multitenant.security.security;
 
 import java.util.Collection;
 import java.util.Set;
+import multitenant.security.common.TenantAware;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
-public class TenantUserDetails implements UserDetails {
+public class TenantUserDetails implements UserDetails, TenantAware {
 
   private final String username;
   private final String password;
@@ -28,14 +29,22 @@ public class TenantUserDetails implements UserDetails {
         .collect(java.util.stream.Collectors.toSet());
   }
 
+  @Override
   public String getTenantId() {
     return tenantId;
   }
 
+  @Override
   public Set<String> getGroups() {
     return groups;
   }
 
+  @Override
+  public String getUserId() {
+    return username;
+  }
+
+  @Override
   public String getCountryCode() {
     return countryCode;
   }

@@ -11,22 +11,42 @@
     input[type="text"], input[type="password"] { width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 6px; margin-top: 6px; }
     button { width: 100%; padding: 10px 0; margin-top: 16px; border: none; border-radius: 6px; background: #2f6fed; color: #fff; font-size: 1rem; cursor: pointer; }
     button:hover { opacity: 0.95; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
     .helper { margin-top: 20px; font-size: 0.85rem; color: #666; line-height: 1.4; }
+    .error { background-color: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; padding: 12px; border-radius: 6px; margin-bottom: 16px; font-size: 0.9rem; }
+    .warning { background-color: #fff3cd; border: 1px solid #ffc107; color: #856404; padding: 12px; border-radius: 6px; margin-bottom: 16px; font-size: 0.9rem; }
   </style>
 </head>
 <body>
 <div class="card">
   <h1>테넌트 로그인</h1>
+
+  <!-- 계정 잠금 메시지 -->
+  <div class="error" th:if="${param.blocked}">
+    <strong>⚠️ 계정이 잠겼습니다</strong><br/>
+    로그인 시도 횟수를 초과하여 계정이 일시적으로 잠겼습니다.<br/>
+    30분 후 다시 시도하거나 관리자에게 문의하세요.
+  </div>
+
+  <!-- 로그인 실패 메시지 -->
+  <div class="warning" th:if="${param.error != null && param.blocked == null}">
+    <strong>❌ 로그인 실패</strong><br/>
+    사용자 이름 또는 비밀번호가 올바르지 않습니다.<br/>
+    <span th:if="${param.remaining != null}">
+      남은 시도 횟수: <strong th:text="${param.remaining[0]}">0</strong>회
+    </span>
+  </div>
+
   <form th:action="@{/login}" method="post">
     <label>
       사용자 ID
-      <input type="text" name="username" placeholder="alice" required />
+      <input type="text" name="username" placeholder="alice" required th:disabled="${param.blocked}" />
     </label>
     <label>
       비밀번호
-      <input type="password" name="password" placeholder="password" required />
+      <input type="password" name="password" placeholder="password" required th:disabled="${param.blocked}" />
     </label>
-    <button type="submit">로그인</button>
+    <button type="submit" th:disabled="${param.blocked}">로그인</button>
   </form>
   <div class="helper">
     <p>테스트 계정:</p>

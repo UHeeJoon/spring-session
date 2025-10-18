@@ -19,12 +19,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import multitenant.security.common.TrustedIpAddressResolver;
 import multitenant.security.policy.application.PolicyEvaluationResult;
 import multitenant.security.policy.application.SessionPolicyService;
 import multitenant.security.policy.domain.PolicyEvaluationContext;
 import multitenant.security.policy.domain.SessionLimitSettings;
 import multitenant.security.securitylevel.SecurityLevel;
 import multitenant.security.securitylevel.service.SecurityLevelService;
+import multitenant.security.session.PrincipalRegistry;
 import multitenant.security.session.SessionLimitSupport;
 import multitenant.security.session.SessionPrincipalRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +45,8 @@ class SessionPolicyFilterTests {
   private SessionPolicyService sessionPolicyService;
   private SecurityLevelService securityLevelService;
   private FindByIndexNameSessionRepository<? extends Session> sessionRepository;
-  private SessionPrincipalRegistry sessionPrincipalRegistry;
+  private PrincipalRegistry principalRegistry;
+  private TrustedIpAddressResolver trustedIpAddressResolver;
   private Clock clock;
   private SessionPolicyFilter filter;
 
@@ -52,10 +55,11 @@ class SessionPolicyFilterTests {
     sessionPolicyService = Mockito.mock(SessionPolicyService.class);
     securityLevelService = Mockito.mock(SecurityLevelService.class);
     sessionRepository = Mockito.mock(FindByIndexNameSessionRepository.class);
-    sessionPrincipalRegistry = new SessionPrincipalRegistry();
+    principalRegistry = new SessionPrincipalRegistry();
+    trustedIpAddressResolver = new TrustedIpAddressResolver(List.of("127.0.0.1/32"));
     clock = Clock.fixed(Instant.parse("2025-01-01T00:00:00Z"), ZoneOffset.UTC);
     filter = new SessionPolicyFilter(sessionPolicyService, securityLevelService,
-        sessionPrincipalRegistry, sessionRepository, clock);
+        principalRegistry, sessionRepository, trustedIpAddressResolver, clock);
 
     given(sessionPolicyService.evaluate(any(PolicyEvaluationContext.class)))
         .willReturn(PolicyEvaluationResult.allowDefault(new SessionLimitSettings(0,
@@ -162,7 +166,7 @@ class SessionPolicyFilterTests {
 
     assertThat(session.getAttribute(SessionLimitSupport.SESSION_INDEX_KEY_ATTRIBUTE))
         .isEqualTo("tenant1:alice");
-    assertThat(sessionPrincipalRegistry.principalsForTenant("tenant1"))
+    assertThat(principalRegistry.principalsForTenant("tenant1"))
         .contains("tenant1:alice");
     verify(sessionRepository).deleteById("old-1");
     verify(sessionRepository).deleteById("old-2");

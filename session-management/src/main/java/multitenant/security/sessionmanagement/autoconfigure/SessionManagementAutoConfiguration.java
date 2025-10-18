@@ -9,15 +9,19 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 @Configuration(proxyBeanMethods = false)
 @Import({TimeConfig.class, CacheConfig.class, MultiTenantSessionConfig.class,
     SessionManagementOpenApiConfiguration.class})
 @EnableConfigurationProperties(SecurityLevelProperties.class)
+@EnableScheduling
 @ComponentScan(basePackages = {
     "multitenant.security.policy",
     "multitenant.security.securitylevel",
-    "multitenant.security.session"
+    "multitenant.security.session",
+    "multitenant.security.common",
+    "multitenant.security.ratelimit"
 })
 public class SessionManagementAutoConfiguration {
 }
