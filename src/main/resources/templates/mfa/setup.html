@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <title>MFA 설정</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 32px; color: #222; }
+    h1 { margin-bottom: 16px; }
+    h2 { margin-top: 32px; margin-bottom: 12px; }
+    h3 { margin-top: 16px; margin-bottom: 8px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+    th, td { border: 1px solid #ddd; padding: 8px; vertical-align: top; }
+    th { background: #f4f4f4; text-align: left; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-top: 12px; }
+    .card.info { background: #f8f9ff; }
+    .card.success { background: #f1fff1; border-color: #6ac46a; }
+    .card.error { background: #fff2f2; border-color: #e25b5b; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    label { display: flex; flex-direction: column; font-size: 0.9rem; gap: 4px; }
+    input[type="text"], input[type="email"], input[type="number"] {
+      padding: 6px 8px; border: 1px solid #bbb; border-radius: 4px;
+    }
+    button { padding: 8px 16px; border: none; border-radius: 4px; background: #2f6fed; color: #fff; cursor: pointer; }
+    button.secondary { background: #555; }
+    button:hover { opacity: 0.9; }
+    a { color: #2f6fed; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; background: #eee; margin-right: 6px; font-size: 0.85rem; }
+    .badge.enabled { background: #e0f7e0; color: #1b5e20; }
+    .badge.disabled { background: #ffe4cc; color: #8a2f06; }
+    .small { font-size: 0.8rem; color: #666; }
+    .inline { display: flex; gap: 12px; align-items: center; }
+  </style>
+</head>
+<body>
+<h1>MFA (Multi-Factor Authentication) 설정</h1>
+
+<div th:if="${param.error}" class="card error">
+  <p>오류가 발생했습니다: <span th:text="${param.error[0]}"></span></p>
+</div>
+<div th:if="${successMessage}" class="card success" th:text="${successMessage}"></div>
+<div th:if="${errorMessage}" class="card error" th:text="${errorMessage}"></div>
+
+<div class="card info">
+  <p>사용자: <strong th:text="${userId}"></strong> (테넌트: <span th:text="${tenantId}"></span>)</p>
+  <p class="small">계정 보안을 위해 추가 인증 방법을 등록하세요.</p>
+</div>
+
+<section>
+  <h2>등록된 인증 방법</h2>
+  <table>
+    <thead>
+    <tr>
+      <th>인증 방법</th>
+      <th>라벨</th>
+      <th>마지막 사용</th>
+      <th>등록일</th>
+      <th>상태</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:if="${credentials.empty}">
+      <td colspan="5">등록된 인증 방법이 없습니다.</td>
+    </tr>
+    <tr th:each="cred : ${credentials}">
+      <td><code th:text="${cred.method}"></code></td>
+      <td th:text="${cred.label}"></td>
+      <td>
+        <span th:if="${cred.lastUsedAt}" th:text="${#temporals.format(cred.lastUsedAt, 'yyyy-MM-dd HH:mm')}"></span>
+        <span th:unless="${cred.lastUsedAt}" class="small">미사용</span>
+      </td>
+      <td th:text="${#temporals.format(cred.registeredAt, 'yyyy-MM-dd HH:mm')}"></td>
+      <td>
+        <span th:class="${cred.enabled ? 'badge enabled' : 'badge disabled'}"
+              th:text="${cred.enabled ? '활성' : '비활성'}"></span>
+      </td>
+    </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>TOTP 인증 등록</h2>
+  <div class="card">
+    <p class="small">Google Authenticator, Authy 등의 OTP 앱을 사용하여 TOTP를 등록합니다.</p>
+    <form action="/mfa/totp/start" method="post">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+      <input type="hidden" name="tenantId" th:value="${tenantId}" />
+      <input type="hidden" name="userId" th:value="${userId}" />
+      <div class="form-grid">
+        <label>디바이스 라벨
+          <input type="text" name="label" placeholder="예: 내 iPhone" required />
+        </label>
+      </div>
+      <button type="submit" style="margin-top:12px;">TOTP 설정 시작</button>
+    </form>
+  </div>
+</section>
+
+<section>
+  <h2>Magic Link 인증</h2>
+  <div class="card">
+    <p class="small">이메일로 인증 링크를 받아 로그인합니다.</p>
+    <form action="/mfa/magic-link/create" method="post">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+      <input type="hidden" name="tenantId" th:value="${tenantId}" />
+      <input type="hidden" name="userId" th:value="${userId}" />
+      <div class="form-grid">
+        <label>이메일 주소
+          <input type="email" name="email" placeholder="user@example.com" required />
+        </label>
+      </div>
+      <button type="submit" style="margin-top:12px;">인증 링크 발송</button>
+    </form>
+  </div>
+</section>
+
+<section>
+  <h2>Passkey 인증 (WebAuthn)</h2>
+  <div class="card">
+    <p class="small">생체인증(지문, 얼굴 인식) 또는 보안 키를 사용합니다.</p>
+    <p class="small"><em>Passkey 기능은 Phase 4에서 구현 예정입니다.</em></p>
+    <button disabled>Passkey 등록 (준비 중)</button>
+  </div>
+</section>
+
+<div class="inline" style="margin-top:32px;">
+  <a href="/home">← 홈으로 돌아가기</a>
+  <a href="/admin/authentication-policies">인증 정책 관리 (관리자)</a>
+</div>
+
+</body>
+</html>

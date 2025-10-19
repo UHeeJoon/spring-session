@@ -83,7 +83,7 @@ public class ResilientSessionRepository implements FindByIndexNameSessionReposit
         // CircuitBreaker가 OPEN 상태면 JDBC만 사용
         if (state == CircuitBreaker.State.OPEN || state == CircuitBreaker.State.FORCED_OPEN) {
             log.warn("Circuit breaker OPEN - saving session {} to JDBC only", session.getId());
-            jdbcRepository.save(session);
+            saveToJdbcSync(session);
             return;
         }
 
@@ -100,9 +100,9 @@ public class ResilientSessionRepository implements FindByIndexNameSessionReposit
             // Redis 실패 시 Circuit Breaker가 감지하도록 예외 전파
             log.error("Failed to save session {} to Redis: {}", session.getId(), e.getMessage());
 
-            // Fallback: JDBC에 동기 저장
+            // Fallback: JDBC에 동기 저장 (새 JDBC session 생성하여 속성 복사)
             try {
-                jdbcRepository.save(session);
+                saveToJdbcSync(session);
                 log.warn("Session {} saved to JDBC fallback", session.getId());
             } catch (Exception jdbcException) {
                 log.error("Failed to save session {} to JDBC: {}",
@@ -116,19 +116,64 @@ public class ResilientSessionRepository implements FindByIndexNameSessionReposit
     }
 
     /**
+     * JDBC에 동기로 세션 저장 (fallback용)
+     *
+     * <p>Redis가 실패했을 때 JDBC에 세션을 저장합니다.</p>
+     *
+     * <p>주의: RedisSession을 JDBC로 직접 저장할 수 없으므로,
+     * JDBC session을 새로 생성하고 속성을 복사합니다.</p>
+     */
+    /**
+     * JDBC에 동기로 세션 저장 (fallback용)
+     *
+     * <p>Redis Session을 JDBC로 복사합니다.</p>
+     * <p>JdbcIndexedSessionRepository는 자신이 생성한 JdbcSession만 받아들이므로,
+     * JDBC repository로 새 세션을 생성하고 속성을 복사합니다.</p>
+     */
+    private void saveToJdbcSync(Session sourceSession) {
+        try {
+            // 1. JDBC repository로 새 세션 생성
+            Session jdbcSession = jdbcRepository.createSession();
+
+            // 2. 모든 속성 복사
+            sourceSession.getAttributeNames().forEach(attrName -> {
+                jdbcSession.setAttribute(attrName, sourceSession.getAttribute(attrName));
+            });
+
+            // 3. 메타데이터 복사는 불가능 (session ID, creation time 등은 immutable)
+            //    따라서 max inactive interval만 복사
+            jdbcSession.setMaxInactiveInterval(sourceSession.getMaxInactiveInterval());
+
+            // 4. JDBC에 저장
+            jdbcRepository.save(jdbcSession);
+
+            log.debug("Session attributes from {} backed up to JDBC as new session {}",
+                sourceSession.getId(), jdbcSession.getId());
+
+        } catch (Exception e) {
+            log.error("Failed to backup session {} to JDBC: {}",
+                sourceSession.getId(), e.getMessage(), e);
+            throw e;
+        }
+    }
+
+    /**
      * JDBC에 비동기로 세션 저장 (백업용)
      *
      * <p>Redis가 정상 작동 중일 때 JDBC에도 세션을 저장하여
      * Redis 장애 시 세션 복구가 가능하도록 합니다.</p>
+     *
+     * <p>주의: RedisSession을 JDBC로 직접 저장할 수 없으므로,
+     * JDBC session을 새로 생성하고 속성을 복사합니다.</p>
      */
-    private void saveToJdbcAsync(Session session) {
+    private void saveToJdbcAsync(Session redisSession) {
         CompletableFuture.runAsync(() -> {
             try {
-                jdbcRepository.save(session);
-                log.trace("Session {} backed up to JDBC asynchronously", session.getId());
+                saveToJdbcSync(redisSession);
+                log.trace("Session {} backed up to JDBC asynchronously", redisSession.getId());
             } catch (Exception e) {
                 // JDBC 백업 실패는 로깅만 하고 무시 (Redis가 Primary이므로)
-                log.warn("Failed to backup session {} to JDBC: {}", session.getId(), e.getMessage());
+                log.warn("Failed to backup session {} to JDBC: {}", redisSession.getId(), e.getMessage());
             }
         });
     }

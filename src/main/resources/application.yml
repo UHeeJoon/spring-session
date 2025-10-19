@@ -18,9 +18,11 @@ spring:
     virtual:
       enabled: true
   session:
+    store-type: redis  # Redis를 primary로 사용 (JDBC는 fallback)
     redis:
       repository-type: indexed
       namespace: octatco:sso
+      flush-mode: immediate  # 세션 변경 시 즉시 저장
 
   jpa:
     defer-datasource-initialization: false

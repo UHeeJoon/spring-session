@@ -20,6 +20,7 @@ repositories {
 
 dependencies {
     implementation project(':session-management')
+    implementation project(':authentication-management')
     implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     runtimeOnly 'org.postgresql:postgresql'

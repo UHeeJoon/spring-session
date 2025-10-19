@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <title>인증 정책 관리</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 32px; color: #222; }
+    h1 { margin-bottom: 16px; }
+    h2 { margin-top: 32px; margin-bottom: 12px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+    th, td { border: 1px solid #ddd; padding: 8px; vertical-align: top; }
+    th { background: #f4f4f4; text-align: left; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-top: 12px; }
+    .card.info { background: #f8f9ff; }
+    .card.success { background: #f1fff1; border-color: #6ac46a; }
+    .card.error { background: #fff2f2; border-color: #e25b5b; }
+    button { padding: 8px 16px; border: none; border-radius: 4px; background: #2f6fed; color: #fff; cursor: pointer; }
+    button.secondary { background: #555; }
+    button:hover { opacity: 0.9; }
+    a.secondary { background: #555; color: #fff; display:inline-flex; align-items:center; text-decoration:none; padding:8px 16px; border-radius:4px; }
+    a.secondary:hover { opacity: 0.9; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; background: #eee; margin-right: 6px; font-size: 0.85rem; }
+    .badge.status-active { background:#e0f7e0; color:#1b5e20; }
+    .badge.status-inactive { background:#ffe4cc; color:#8a2f06; }
+    .badge.status-draft { background:#e3f2fd; color:#1565c0; }
+    .small { font-size: 0.8rem; color: #666; }
+    pre { background: #f7f7f7; padding: 8px; border-radius: 6px; overflow: auto; font-size: 0.85rem; }
+    .inline { display: flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+<h1>인증 정책 관리</h1>
+
+<div th:if="${errorMessage}" class="card error" th:text="${errorMessage}"></div>
+<div th:if="${successMessage}" class="card success" th:text="${successMessage}"></div>
+
+<div class="card info">
+  <p class="small">
+    인증 정책은 특정 트리거 (로그인, 재인증, 세션 연장 등) 발생 시 어떤 인증 방법을 요구할지 정의합니다.
+    보안 레벨에 따라 다른 인증 방법을 요구할 수 있습니다.
+  </p>
+</div>
+
+<div class="inline" style="margin-top:16px;">
+  <a href="/admin/authentication-policies/new" class="secondary">+ 새 정책 생성</a>
+  <a href="/admin/policies" class="secondary">세션 정책 관리</a>
+  <a href="/home" class="secondary">홈으로</a>
+</div>
+
+<section>
+  <h2>등록된 인증 정책</h2>
+  <table>
+    <thead>
+    <tr>
+      <th>ID</th>
+      <th>정책명</th>
+      <th>상태</th>
+      <th>우선순위</th>
+      <th>트리거</th>
+      <th>요구 보안 레벨</th>
+      <th>인증 요구사항</th>
+      <th>동작</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:if="${policies.empty}">
+      <td colspan="8">등록된 인증 정책이 없습니다.</td>
+    </tr>
+    <tr th:each="policy : ${policies}">
+      <td th:text="${policy.id}"></td>
+      <td>
+        <strong th:text="${policy.name}"></strong>
+        <div class="small" th:if="${policy.description}" th:text="${policy.description}"></div>
+      </td>
+      <td>
+        <span th:class="'badge status-' + ${#strings.toLowerCase(policy.status.name())}"
+              th:text="${policy.status.name()}"></span>
+      </td>
+      <td th:text="${policy.policyOrder}"></td>
+      <td>
+        <code th:text="${policy.triggerType}"></code>
+      </td>
+      <td>
+        <span th:if="${policy.requiredSecurityLevel}" th:text="${policy.requiredSecurityLevel}"></span>
+        <span th:unless="${policy.requiredSecurityLevel}" class="small">-</span>
+      </td>
+      <td>
+        <pre th:text="${policy.authenticationRequirements}"></pre>
+        <div class="small">
+          생성: <span th:text="${#temporals.format(policy.createdAt, 'yyyy-MM-dd HH:mm')}"></span>
+          <br/>
+          수정: <span th:text="${#temporals.format(policy.updatedAt, 'yyyy-MM-dd HH:mm')}"></span>
+        </div>
+      </td>
+      <td>
+        <div class="inline">
+          <a th:href="@{/admin/authentication-policies/{id}/edit(id=${policy.id})}"
+             class="secondary" style="padding:6px 12px;">수정</a>
+
+          <form th:action="@{/admin/authentication-policies/{id}/toggle(id=${policy.id})}"
+                method="post" style="display:inline-block;">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+            <button type="submit" class="secondary"
+                    th:text="${policy.status.name() == 'ACTIVE' ? '비활성화' : '활성화'}"></button>
+          </form>
+
+          <form th:action="@{/admin/authentication-policies/{id}/delete(id=${policy.id})}"
+                method="post" style="display:inline-block;"
+                onsubmit="return confirm('정말로 삭제하시겠습니까?');">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+            <button type="submit" class="secondary">삭제</button>
+          </form>
+        </div>
+      </td>
+    </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>인증 정책 사용 예시</h2>
+  <div class="card">
+    <h3>정책 JSON 형식 예시</h3>
+    <p class="small">authenticationRequirements 필드에는 아래와 같은 JSON 형식을 사용합니다:</p>
+
+    <h4>1. AND 연산자 (모든 방법 요구)</h4>
+    <pre>
+{
+  "operator": "AND",
+  "methods": ["TOTP", "PASSKEY"]
+}
+    </pre>
+
+    <h4>2. OR 연산자 (하나 이상 요구)</h4>
+    <pre>
+{
+  "operator": "OR",
+  "methods": ["TOTP", "PASSKEY", "MAGIC_LINK"]
+}
+    </pre>
+
+    <h4>3. K-of-N (N개 중 K개 요구)</h4>
+    <pre>
+{
+  "operator": "K_OF_N",
+  "k": 2,
+  "methods": ["TOTP", "PASSKEY", "SECURITY_KEY", "MAGIC_LINK"]
+}
+    </pre>
+  </div>
+</section>
+
+<section>
+  <h2>트리거 유형 설명</h2>
+  <div class="card">
+    <table>
+      <thead>
+      <tr>
+        <th>트리거</th>
+        <th>설명</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr th:each="trigger : ${triggerTypes}">
+        <td><code th:text="${trigger}"></code></td>
+        <td>
+          <span th:switch="${trigger.name()}">
+            <span th:case="'LOGIN'">사용자 로그인 시</span>
+            <span th:case="'REAUTHENTICATION'">재인증 요구 시 (보안 레벨 상승 등)</span>
+            <span th:case="'STEP_UP'">민감한 작업 수행 시</span>
+            <span th:case="'SESSION_EXTENSION'">세션 연장 요청 시</span>
+            <span th:case="*">기타</span>
+          </span>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>보안 레벨 설명</h2>
+  <div class="card">
+    <table>
+      <thead>
+      <tr>
+        <th>레벨</th>
+        <th>설명</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr th:each="level : ${securityLevels}">
+        <td><code th:text="${level}"></code></td>
+        <td>
+          <span th:switch="${level.name()}">
+            <span th:case="'LOW'">낮은 위험도 (정상 사용자)</span>
+            <span th:case="'MEDIUM'">중간 위험도 (의심스러운 활동 감지)</span>
+            <span th:case="'HIGH'">높은 위험도 (재인증 필요)</span>
+            <span th:case="'CRITICAL'">심각한 위험도 (즉시 차단 권장)</span>
+            <span th:case="*">기타</span>
+          </span>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</body>
+</html>

@@ -22,6 +22,9 @@ import org.springframework.security.provisioning.UserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
+import org.springframework.session.security.SpringSessionBackedSessionRegistry;
 
 import java.util.List;
 import java.util.Set;
@@ -39,16 +42,28 @@ public class SecurityConfig {
         return new InMemoryTenantUserDetailsManager(alice, bob, admin);
     }
 
+    /**
+     * Spring Session을 사용한 SessionRegistry
+     * Spring Security와 Spring Session을 통합하여 세션을 Redis/PostgreSQL에 저장
+     */
+    @Bean
+    public SpringSessionBackedSessionRegistry<? extends Session> sessionRegistry(
+            FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+        return new SpringSessionBackedSessionRegistry<>(sessionRepository);
+    }
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http,
                                            SessionPolicyFilter sessionPolicyFilter,
+                                           multitenant.authentication.filter.MfaAuthenticationFilter mfaAuthenticationFilter,
                                            TrustedIpAddressResolver trustedIpAddressResolver,
                                            LoginAttemptService loginAttemptService,
                                            multitenant.security.common.IpChangeValidator ipChangeValidator,
-                                           ReauthenticationAccessDeniedHandler reauthAccessDeniedHandler) throws Exception {
+                                           ReauthenticationAccessDeniedHandler reauthAccessDeniedHandler,
+                                           SpringSessionBackedSessionRegistry<? extends Session> sessionRegistry) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/login", "/session/mock", "/reauth/**", "/css/**", "/js/**").permitAll()
+                        .requestMatchers("/login", "/session/mock", "/reauth/**", "/mfa/**", "/api/mfa/**", "/css/**", "/js/**").permitAll()
                         .requestMatchers("/api/session-management/**").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
@@ -74,6 +89,7 @@ public class SecurityConfig {
                         .sessionFixation(sf -> sf.newSession())
                         .maximumSessions(10)  // 동시 세션 최대 수
                         .maxSessionsPreventsLogin(false)  // 새 로그인 시 이전 세션 만료
+                        .sessionRegistry(sessionRegistry)  // Spring Session 사용
                 )
                 .headers(headers -> headers
                         // XSS 공격 방어: 브라우저의 내장 XSS 필터 활성화 (구형 브라우저용)
@@ -108,6 +124,10 @@ public class SecurityConfig {
 
         http.addFilterAfter(sessionPolicyFilter,
                 (Class<? extends Filter>) org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
+
+        // MFA 필터 추가 (세션 정책 필터 이후)
+        http.addFilterAfter(mfaAuthenticationFilter, SessionPolicyFilter.class);
+
         return http.build();
     }
 }

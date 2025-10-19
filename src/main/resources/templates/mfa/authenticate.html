@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <title>MFA 인증 필요</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f5f5f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .container { max-width: 500px; width: 100%; padding: 16px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 24px; margin-top: 12px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .card.info { background: #f8f9ff; border-color: #2f6fed; }
+    .card.success { background: #f1fff1; border-color: #6ac46a; }
+    .card.error { background: #fff2f2; border-color: #e25b5b; }
+    .card.warning { background: #fff9e6; border-color: #f5b800; }
+    h1 { margin-top: 0; margin-bottom: 16px; color: #222; text-align: center; }
+    h2 { margin-top: 24px; margin-bottom: 12px; font-size: 1.2rem; }
+    h3 { margin-top: 16px; margin-bottom: 8px; font-size: 1rem; color: #555; }
+    p { line-height: 1.6; }
+    .badge { display: inline-block; padding: 4px 8px; border-radius: 4px; background: #e0f7e0; color: #1b5e20; font-size: 0.85rem; margin: 4px 4px 4px 0; }
+    .badge.totp { background: #e3f2fd; color: #1565c0; }
+    .badge.magic-link { background: #fce4ec; color: #c2185b; }
+    .badge.passkey { background: #f3e5f5; color: #7b1fa2; }
+    label { display: flex; flex-direction: column; font-size: 0.9rem; gap: 4px; margin-bottom: 12px; }
+    input[type="number"], input[type="email"] {
+      padding: 10px 12px; border: 1px solid #bbb; border-radius: 4px; font-size: 1rem;
+    }
+    button { padding: 12px 20px; border: none; border-radius: 4px; background: #2f6fed; color: #fff; cursor: pointer; font-size: 1rem; width: 100%; margin-top: 8px; }
+    button.secondary { background: #555; }
+    button.danger { background: #dc3545; }
+    button:hover { opacity: 0.9; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    .small { font-size: 0.8rem; color: #666; }
+    .method-list { list-style: none; padding: 0; margin: 16px 0; }
+    .method-item { border: 1px solid #ddd; border-radius: 6px; padding: 12px; background: #fafafa; margin-bottom: 8px; }
+    .method-item h4 { margin: 0 0 8px 0; font-size: 0.95rem; }
+    .divider { border-top: 1px solid #ddd; margin: 24px 0; }
+    code { background: #f4f4f4; padding: 2px 6px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>추가 인증 필요</h1>
+
+  <div th:if="${successMessage}" class="card success" th:text="${successMessage}"></div>
+  <div th:if="${errorMessage}" class="card error" th:text="${errorMessage}"></div>
+
+  <div class="card info">
+    <p><strong>보안 강화를 위해 추가 인증이 필요합니다.</strong></p>
+    <p class="small">
+      사용자: <strong th:text="${userId}"></strong> (테넌트: <span th:text="${tenantId}"></span>)<br/>
+      트리거: <code th:text="${trigger}"></code>
+    </p>
+  </div>
+
+  <div th:if="${credentials.empty}" class="card warning">
+    <h3>등록된 인증 방법이 없습니다</h3>
+    <p>계속 진행하려면 먼저 인증 방법을 등록해야 합니다.</p>
+    <a href="/mfa/setup">
+      <button type="button">MFA 설정으로 이동</button>
+    </a>
+  </div>
+
+  <div th:unless="${credentials.empty}" class="card">
+    <h2>등록된 인증 방법</h2>
+    <p class="small">아래 방법 중 하나를 사용하여 인증하세요:</p>
+
+    <ul class="method-list">
+      <li class="method-item" th:each="cred : ${credentials}">
+        <h4>
+          <span class="badge totp" th:if="${cred.method.name() == 'TOTP'}">TOTP</span>
+          <span class="badge magic-link" th:if="${cred.method.name() == 'MAGIC_LINK'}">Magic Link</span>
+          <span class="badge passkey" th:if="${cred.method.name() == 'PASSKEY'}">Passkey</span>
+          <span th:text="${cred.label}"></span>
+        </h4>
+        <p class="small">
+          마지막 사용:
+          <span th:if="${cred.lastUsedAt}" th:text="${#temporals.format(cred.lastUsedAt, 'yyyy-MM-dd HH:mm')}"></span>
+          <span th:unless="${cred.lastUsedAt}">미사용</span>
+        </p>
+      </li>
+    </ul>
+
+    <div class="divider"></div>
+
+    <!-- TOTP 인증 -->
+    <h3>TOTP 인증</h3>
+    <form action="/mfa/verify-totp" method="post">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+      <label>인증 코드 (6-8자리)
+        <input type="number" name="code" placeholder="예: 123456" required
+               min="100000" max="99999999" autofocus />
+        <span class="small">OTP 앱에 표시된 코드를 입력하세요</span>
+      </label>
+      <button type="submit">TOTP로 인증</button>
+    </form>
+
+    <div class="divider"></div>
+
+    <!-- Magic Link 인증 -->
+    <h3>Magic Link 인증</h3>
+    <p class="small">이메일로 인증 링크를 받아 인증할 수 있습니다.</p>
+    <form action="/api/mfa/magic-link/create" method="post">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+      <input type="hidden" name="tenantId" th:value="${tenantId}" />
+      <input type="hidden" name="userId" th:value="${userId}" />
+      <label>이메일 주소
+        <input type="email" name="email" placeholder="user@example.com" required />
+      </label>
+      <input type="hidden" name="purpose" value="AUTHENTICATION" />
+      <button type="submit" class="secondary">Magic Link 발송</button>
+    </form>
+  </div>
+
+  <!-- 개발 모드: 인증 건너뛰기 -->
+  <div class="card" style="margin-top:24px;">
+    <h3 style="color:#dc3545;">개발/테스트 전용</h3>
+    <p class="small">프로덕션 환경에서는 이 기능을 비활성화해야 합니다.</p>
+    <form action="/mfa/skip" method="post">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+      <button type="submit" class="danger">MFA 인증 건너뛰기</button>
+    </form>
+  </div>
+
+  <div style="text-align:center; margin-top:24px;">
+    <a href="/logout" style="color:#2f6fed; text-decoration:none;">로그아웃</a>
+  </div>
+</div>
+</body>
+</html>
